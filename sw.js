@@ -1,7 +1,7 @@
 // App shell and data: network first (so updates arrive), cache as the offline fallback.
 // Files shared to the installed app arrive as a POST to share-target; the file is kept in the
 // SHARE cache until the page picks it up. It never leaves the device.
-const SHELL = 'bird-list-bridge-shell-v0.0.5';
+const SHELL = 'bird-list-bridge-shell-v0.0.6';
 const SHARE = 'bird-list-bridge-share';
 const FILES = [
   './',

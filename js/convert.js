@@ -21,6 +21,8 @@
     'African Hoopoe': 'Common Hoopoe (African)',
     'Eurasian Hoopoe': 'Common Hoopoe (African)',
     'Rock Dove': 'Rock Dove (Feral Pigeon)',
+    'Common House Martin': 'Western House Martin',
+    'Agulhas Long-billed Lark': 'Cape Long-billed Lark (Agulhas)',
   };
 
   const NEEDED = ['English IOC', 'Date', 'Time', 'Latitude', 'Longitude'];
