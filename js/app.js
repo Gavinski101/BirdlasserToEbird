@@ -117,9 +117,11 @@ function drawGroups() {
     if (g.records.length > 1) tools.append(button(g.splitting ? 'Stop splitting' : 'Split', () => { g.splitting = !g.splitting; g.open = true; drawGroups(); }));
     const fromEbird = (g.nearby || []).some((x) => x.hotspot);
     const credit = el('p', { className: 'small muted credit', hidden: !fromEbird }, 'Hotspots from ', el('a', { href: 'https://ebird.org', target: '_blank', rel: 'noopener', textContent: 'eBird.org' }));
+    const setup = button('Find hotspots automatically', () => { $('hotspotSetup').open = true; $('hotspotSetup').scrollIntoView({ behavior: 'smooth' }); $('key').focus({ preventScroll: true }); });
+    setup.hidden = g.kind !== 'stop' || !!g.place || !!stored(KEY, '');
     const panel = el('section', { className: 'panel group' },
       el('h2', { textContent: `${g.kind === 'drive' ? 'On the way' : 'Stop'} ${g.records[0].time.slice(0, 5)}` }),
-      el('label', { className: 'field', htmlFor: `place${n}`, textContent: 'Place' }), place, picks, credit,
+      el('label', { className: 'field', htmlFor: `place${n}`, textContent: 'Place' }), place, setup, picks, credit,
       el('a', { className: 'small', href: `https://www.google.com/maps?q=${mid.lat},${mid.lon}`, target: '_blank', rel: 'noopener', textContent: 'Where was this? (opens Google Maps)' }),
       g.info, list, tools);
     return newDay ? [el('h2', { className: 'day', textContent: dayName(date) }), panel] : [panel];
@@ -191,7 +193,8 @@ async function getHotspots(force) {
   const have = stored(HOTSPOTS, {})[region];
   const say = (t) => { $('keyInfo').textContent = t; };
   $('credit').hidden = !have;
-  if (!key || !$('state').value) { say(key ? 'Choose the province to load its hotspots.' : ''); return; }
+  if (!key) $('hotspotSetup').open = true; // stays out of the way once a key is saved
+  if (!key || !$('state').value) { say(key ? 'Choose the province to load its hotspots.' : 'Hotspot names are off until you save your eBird key above.'); return; }
   if (have && !force && Date.now() - have.at < HOTSPOT_DAYS * 864e5) { say(`${have.list.length} hotspots ready.`); return; }
   say('Getting the hotspots from eBird…');
   try {
@@ -222,9 +225,10 @@ $('state').addEventListener('change', () => { if (groups.length) { suggestPlaces
 $('download').addEventListener('click', download);
 $('keySave').addEventListener('click', () => {
   const key = $('key').value.trim();
-  if (!key) return;
+  if (!key) { $('keyInfo').textContent = 'Paste your eBird key in the box first.'; return; }
   store(KEY, key);
   $('key').value = '';
+  $('hotspotSetup').open = false;
   getHotspots(true);
 });
 $('keyForget').addEventListener('click', () => {
