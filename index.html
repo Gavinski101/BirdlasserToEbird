@@ -14,14 +14,18 @@
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <header class="top"><div class="top-title">BirdlasserToEbird</div></header>
+  <header class="top">
+    <div class="top-text"><div class="top-title">BirdlasserToEbird</div></div>
+    <div class="top-actions">
+      <button class="install-btn" id="installBtn" type="button" hidden aria-label="Install the app" title="Install the app"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg><span>Install</span></button>
+    </div>
+  </header>
   <main>
     <section class="panel">
       <h2>1. Your BirdLasser list</h2>
       <p class="muted">Test version. Your bird list stays on this device. Only the rough position of each group is sent, to look up nearby eBird hotspots, or a road or place name from Geoapify if there is none; our server doesn't save it.</p>
       <input type="file" id="file">
       <label class="btn" for="file">Choose BirdLasser file</label>
-      <button class="btn ghost block" id="install" hidden>Install the app (to share lists to it)</button>
       <div id="fileInfo" class="small" role="status"></div>
       <div id="error" class="warn" role="alert" hidden></div>
     </section>
@@ -80,8 +84,17 @@
         </div>
       </section>
     </div>
-    <p class="small muted">Free to use. Not connected to or endorsed by BirdLasser, eBird or the Cornell Lab. v0.1.4</p>
+    <p class="small muted">Free to use. Not connected to or endorsed by BirdLasser, eBird or the Cornell Lab. v0.1.5</p>
   </main>
+  <!-- Install steps: iPhone / iPad and browsers without an install popup -->
+  <div class="sheet-bg" id="installSheet" hidden>
+    <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="installTitle">
+      <h2 id="installTitle">Install BirdlasserToEbird</h2>
+      <ol class="install-steps" id="installSteps"></ol>
+      <p class="muted small">It then opens from its own icon on your home screen, full screen, like any other app.</p>
+      <button class="btn block" id="installOk">Got it</button>
+    </div>
+  </div>
   <script src="js/convert.js"></script>
   <script src="js/config.js"></script>
   <script src="js/app.js"></script>

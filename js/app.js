@@ -323,9 +323,50 @@ try {
 // Versions 0.0.4 to 0.0.7 kept the user's eBird key and the hotspot list here.
 try { localStorage.removeItem('bird-list-bridge-key'); localStorage.removeItem('bird-list-bridge-hotspots'); } catch { /* private mode */ }
 
-let installEvent = null;
-window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvent = e; $('install').hidden = false; });
-$('install').addEventListener('click', () => { installEvent?.prompt(); $('install').hidden = true; });
+// ---------- install button ----------
+// Top right, hidden once installed.
+// Android / desktop Chrome and Edge: the browser's own install popup (beforeinstallprompt).
+// iPhone / iPad (no install API) and Firefox: a sheet with the steps.
+const isStandalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const UA = navigator.userAgent;
+const isIOS = /iPad|iPhone|iPod/.test(UA) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const isFirefoxAndroid = /Android/.test(UA) && /Firefox/.test(UA);
+let installEvt = null;   // the saved install popup
+let installSeen = false; // the browser offered an install this session (stays offered after "Cancel")
+addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvt = e; installSeen = true; updateInstall(); });
+addEventListener('appinstalled', () => { installEvt = null; installSeen = false; updateInstall(); });
+function updateInstall() {
+  $('installBtn').hidden = isStandalone() || !(installEvt || installSeen || isIOS || isFirefoxAndroid);
+}
+function installSteps() {
+  if (isIOS) {
+    const m = UA.match(/OS (\d+)_(\d+)/);
+    const ver = m ? +m[1] + +m[2] / 100 : 99;
+    if (/CriOS|FxiOS|EdgiOS/.test(UA) && ver < 16.04) return ['Open this page in <b>Safari</b> (on this iOS version only Safari can add apps to the home screen).', 'Then tap Install there.'];
+    const share = /CriOS/.test(UA) ? 'Tap the <b>Share</b> button in the address bar (top right).'
+      : /FxiOS/.test(UA) ? 'Tap the menu <b>☰</b>, then <b>Share</b>.'
+      : /EdgiOS/.test(UA) ? 'Tap the menu <b>…</b>, then <b>Share</b>.'
+      : 'Tap the <b>Share</b> button (a square with an arrow). On newer iPhones it is inside the <b>•••</b> menu at the bottom; on an iPad it is at the top.';
+    return [share, 'Scroll down and tap <b>Add to Home Screen</b>.', 'Tap <b>Add</b> (leave “Open as Web App” on if you see it).'];
+  }
+  return ['Tap the browser menu <b>⋮</b> (top right).', 'Tap <b>Install app</b> or <b>Add to Home screen</b>.', 'Tap <b>Install</b> to confirm.'];
+}
+async function doInstall() {
+  if (installEvt) {
+    const e = installEvt; installEvt = null;
+    e.prompt();
+    await e.userChoice.catch(() => null);
+    updateInstall();
+    return;
+  }
+  $('installSteps').innerHTML = installSteps().map((s) => `<li>${s}</li>`).join('');
+  $('installSheet').hidden = false;
+}
+$('installBtn').addEventListener('click', doInstall);
+$('installOk').addEventListener('click', () => { $('installSheet').hidden = true; });
+$('installSheet').addEventListener('click', (e) => { if (e.target === $('installSheet')) $('installSheet').hidden = true; });
+matchMedia('(display-mode: standalone)').addEventListener?.('change', updateInstall);
+updateInstall();
 
 async function takeShared() {
   if (!new URLSearchParams(location.search).has('shared')) return;
