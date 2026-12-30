@@ -42,7 +42,9 @@ async function hotspots() {
   if (row) memory = { at: Date.parse(row.fetched_at), list: row.list };
   if (fresh(memory)) return memory.list;
   try {
-    const res = await fetch(`https://api.ebird.org/v2/ref/hotspot/${REGION}?fmt=json`, { headers: { 'x-ebirdapitoken': env('EBIRD_API_KEY') } });
+    // Without a name of our own, eBird answers 418 to the server's standard one ("Deno/...").
+    const headers = { 'x-ebirdapitoken': env('EBIRD_API_KEY').trim(), 'user-agent': 'BirdListBridge/0.1' };
+    const res = await fetch(`https://api.ebird.org/v2/ref/hotspot/${REGION}?fmt=json`, { headers });
     if (!res.ok) throw new Error(`eBird ${res.status}`);
     const list = (await res.json()).map((h) => [h.locName, h.lat, h.lng, String(h.subnational1Code || '').split('-')[1] || '']);
     if (!list.length) throw new Error('eBird sent an empty list');
