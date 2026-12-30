@@ -1,7 +1,7 @@
 // node scripts/test-convert.mjs : checks the conversion rules with made-up records.
 import assert from 'node:assert/strict';
 import '../js/convert.js';
-const { readBirdLasser, group, checklist, toEbird } = globalThis.Convert;
+const { readBirdLasser, group, suggest, checklist, toEbird } = globalThis.Convert;
 
 const HEAD = "English IOC,Date,Time,Latitude,Longitude,Seen/Heard,Count,Don't count towards lifelist";
 const make = (...rows) => readBirdLasser(`\uFEFF${HEAD}\r\n${rows.join('\r\n')}\r\n`);
@@ -50,6 +50,14 @@ const g = group(make(
   at(3, '12:20', -34.3),
 ).records);
 assert.deepEqual(g.map((x) => [x.kind, x.records.length]), [['stop', 2], ['drive', 2], ['drive', 1], ['drive', 1], ['stop', 4], ['drive', 1]]);
+
+// Names: own place first, then a hotspot within 1.5 km; further away is only offered.
+const hs = [['Near', -34.005, 22], ['Far', -34.03, 22], ['Gone', -35, 22]];
+let s = suggest(g[0], [], hs);
+assert.deepEqual([s.name, s.nearby.map((x) => x.name)], ['Near', ['Near', 'Far']]);
+assert.equal(suggest(g[0], [['Mine', -34.001, 22]], hs).name, 'Mine');
+assert.equal(suggest(g[0], [], hs.slice(1)).name, '');
+assert.deepEqual(suggest(g[1], [], [['Road', -34.07, 22]]), { name: '', nearby: [] });
 
 assert.throws(() => readBirdLasser('a,b\n1,2\n'), /Missing columns/);
 assert.throws(() => readBirdLasser(''), /empty/);

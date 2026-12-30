@@ -10,6 +10,9 @@
   const STEP_GAP_MIN = 75; // ...and no longer apart than this (lists go quiet when only new species are logged)
   const STOP_MIN = 10;     // a stop lasts at least this long and has 2 or more records, else it is part of a drive
   const DRIVE_GAP_MIN = 30;
+  const OWN_KM = 0.5;      // nearer than this to a place named before: use that name
+  const SURE_KM = 1.5;     // nearer than this to a hotspot: use its name; further is only offered
+  const HOTSPOT_KM = 4;
 
   // BirdLasser names that eBird's English (IOC) list does not have, for southern African birds.
   const NAMES = {
@@ -118,6 +121,20 @@
     });
   }
 
+  // Place names for a group. places and hotspots: [[name, lat, lon]]. -> { name, nearby: [{ name, km }] }
+  // name is only given when it is a safe guess; an exact hotspot name makes eBird file the list there.
+  function suggest(g, places, hotspots) {
+    const c = centre(g.records);
+    const near = (list, max) => list.map(([name, lat, lon]) => ({ name, km: km(c, { lat, lon }) }))
+      .filter((x) => x.km <= max).sort((a, b) => a.km - b.km);
+    const oneSpot = g.kind === 'stop' || g.records.every((r) => km(c, r) <= OWN_KM);
+    const own = oneSpot ? near(places, OWN_KM) : [];
+    const hot = near(hotspots, HOTSPOT_KM);
+    const sure = g.kind === 'stop' && hot[0] && hot[0].km <= SURE_KM ? hot[0].name : '';
+    const nearby = [...own, ...(oneSpot ? hot : [])].filter((x, i, all) => all.findIndex((y) => y.name === x.name) === i);
+    return { name: own[0] ? own[0].name : sure, nearby: nearby.slice(0, 4) };
+  }
+
   // One checklist for the ticked records of one group. Null when nothing is ticked.
   function checklist(groupRecords, complete, kind = 'stop') {
     const inc = groupRecords.filter((r) => r.include);
@@ -162,5 +179,5 @@
     ].map(clean).join(',')).join('\r\n') + '\r\n';
   }
 
-  root.Convert = { parseCsv, readBirdLasser, group, checklist, toEbird, NAMES };
+  root.Convert = { parseCsv, readBirdLasser, group, centre, suggest, checklist, toEbird, NAMES };
 })(globalThis);
