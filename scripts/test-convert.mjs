@@ -1,7 +1,7 @@
 // node scripts/test-convert.mjs : checks the conversion rules with made-up records.
 import assert from 'node:assert/strict';
 import '../js/convert.js';
-const { readBirdLasser, checklist, toEbird } = globalThis.Convert;
+const { readBirdLasser, group, checklist, toEbird } = globalThis.Convert;
 
 const HEAD = "English IOC,Date,Time,Latitude,Longitude,Seen/Heard,Count,Don't count towards lifelist";
 const make = (...rows) => readBirdLasser(`\uFEFF${HEAD}\r\n${rows.join('\r\n')}\r\n`);
@@ -40,6 +40,16 @@ assert.deepEqual([l.protocol, l.miles, l.complete, l.species.size], ['Stationary
 l = checklist(make('A,2026/01/02,08:00:00,-34,22,Seen,X,N').records, true);
 assert.deepEqual([l.protocol, l.duration, l.complete], ['Incidental', '', false]);
 assert.equal(checklist([], true), null);
+
+// Grouping: a stop, a drive cut at 8 km travelled or a 30 min gap, the same place again, a new day.
+const at = (d, t, lat) => `A,2026/01/0${d},${t}:00,${lat},22,Seen,X,N`;
+const g = group(make(
+  at(2, '08:00', -34), at(2, '08:20', -34.001),
+  at(2, '08:30', -34.05), at(2, '08:35', -34.09), at(2, '08:40', -34.14), at(2, '09:20', -34.16),
+  at(2, '10:00', -34.3), at(2, '10:15', -34.3), at(2, '12:00', -34.3), at(2, '12:15', -34.3),
+  at(3, '12:20', -34.3),
+).records);
+assert.deepEqual(g.map((x) => [x.kind, x.records.length]), [['stop', 2], ['drive', 2], ['drive', 1], ['drive', 1], ['stop', 4], ['drive', 1]]);
 
 assert.throws(() => readBirdLasser('a,b\n1,2\n'), /Missing columns/);
 assert.throws(() => readBirdLasser(''), /empty/);

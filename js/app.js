@@ -1,6 +1,6 @@
 const $ = (id) => document.getElementById(id);
 const PREFS = 'bird-list-bridge-v1'; // province and number of people, remembered on this device
-let days = []; // [{ date, records, place }]
+let groups = []; // [{ kind, records, place, open, splitting }], each becomes one eBird checklist
 
 function el(tag, props = {}, ...kids) {
   const e = Object.assign(document.createElement(tag), props);
@@ -18,44 +18,81 @@ async function load(buffer, name, type, how) {
   showError('');
   $('after').hidden = true;
   $('work').hidden = true;
-  days = [];
+  groups = [];
   $('fileInfo').textContent = `File ${how}: ${name || '(no name)'}, type "${type || 'none'}", ${buffer.byteLength} bytes`;
   try {
     const { records, unidentified, bad } = Convert.readBirdLasser(new TextDecoder('utf-8').decode(buffer));
     if (!records.length) throw new Error('No birds found in this file.');
-    const byDate = Map.groupBy ? Map.groupBy(records, (r) => r.date) : records.reduce((m, r) => m.set(r.date, [...(m.get(r.date) || []), r]), new Map());
-    days = [...byDate].map(([date, recs]) => ({ date, records: recs, place: '' }));
+    groups = Convert.group(records);
+    for (const g of groups) { g.place = enRoute(g); g.open = groups.length <= 2; }
     const species = new Set(records.map((r) => r.ebird)).size;
     $('fileInfo').append(el('div', { className: 'big', textContent: `${species} species, ${records.length} records` }));
     if (unidentified) $('fileInfo').append(el('div', { textContent: `${unidentified} "Unidentified" left out.` }));
     if (bad) $('fileInfo').append(el('div', { className: 'warn', textContent: `${bad} records left out: no date, time or position.` }));
     $('work').hidden = false;
-    drawDays();
+    drawGroups();
   } catch (e) {
     showError(e.message);
   }
 }
 
-function drawDays() {
-  $('days').replaceChildren(...days.map((day, n) => {
-    const info = el('div', { className: 'small' });
-    const place = el('input', { type: 'text', id: `place${n}`, value: day.place, autocomplete: 'off', placeholder: 'Hotspot name or your own name' });
-    place.addEventListener('input', () => { day.place = place.value; refresh(); });
-    const birds = day.records.map((r) => {
+const birdCount = (g) => {
+  const heard = g.records.filter((r) => r.heard).length;
+  return `${g.records.length} ${g.records.length === 1 ? 'bird' : 'birds'}${heard ? `, ${heard} heard` : ''}`;
+};
+const enRoute = (g) => (g.kind === 'drive' ? `En route ${g.records[0].time.slice(0, 5)}` : '');
+const dayName = (date) => new Date(`${date.replace(/\//g, '-')}T12:00`).toLocaleDateString('en-ZA', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+
+function button(text, onClick) {
+  const b = el('button', { type: 'button', className: 'btn ghost small-btn', textContent: text });
+  b.addEventListener('click', onClick);
+  return b;
+}
+
+// A joined group counts as one stop; the first name that was typed is kept.
+function joinAbove(n) {
+  const [a, b] = [groups[n - 1], groups[n]];
+  const typed = [a, b].find((g) => g.place && g.place !== enRoute(g));
+  groups.splice(n - 1, 2, { kind: 'stop', records: [...a.records, ...b.records], place: typed ? typed.place : '', open: a.open || b.open });
+  drawGroups();
+}
+
+function splitAt(n, i) {
+  const g = groups[n];
+  const rest = { kind: g.kind, records: g.records.slice(i), open: true };
+  rest.place = enRoute(rest);
+  groups.splice(n, 1, { ...g, records: g.records.slice(0, i), open: true, splitting: false }, rest);
+  drawGroups();
+}
+
+function drawGroups() {
+  $('groups').replaceChildren(...groups.flatMap((g, n) => {
+    const date = g.records[0].date;
+    const newDay = !n || groups[n - 1].records[0].date !== date;
+    g.info = el('div', { className: 'small' });
+    const place = el('input', { type: 'text', id: `place${n}`, value: g.place, autocomplete: 'off', placeholder: 'Hotspot name or your own name' });
+    place.addEventListener('input', () => { g.place = place.value; refresh(); });
+    const birds = g.records.map((r, i) => {
       const box = el('input', { type: 'checkbox', checked: r.include });
       box.addEventListener('change', () => { r.include = box.checked; refresh(); });
       const row = el('label', { className: 'row bird' }, box, el('span', { className: 'name', textContent: r.name + (r.count ? ` (${r.count})` : '') }));
       if (r.heard) row.append(el('span', { className: 'tag', textContent: 'Heard' }));
       if (r.dontCount) row.append(el('span', { className: 'tag off', textContent: "Don't count" }));
       row.append(el('span', { className: 'time', textContent: r.time.slice(0, 5) }));
-      return row;
-    });
-    day.info = info;
-    return el('section', { className: 'panel' },
-      el('h2', { textContent: new Date(`${day.date.replace(/\//g, '-')}T12:00`).toLocaleDateString('en-ZA', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) }),
-      el('label', { className: 'field', htmlFor: `place${n}`, textContent: 'Place' }), place, info,
-      el('p', { className: 'small muted', textContent: 'Untick a bird to leave it out. The "Heard" label is only shown here, never sent to eBird.' }),
-      ...birds);
+      return g.splitting && i ? [button(`Split here: new group from ${r.time.slice(0, 5)}`, () => splitAt(n, i)), row] : [row];
+    }).flat();
+    const list = el('details', { open: !!g.open }, el('summary', { textContent: birdCount(g) }), ...birds);
+    list.addEventListener('toggle', () => { g.open = list.open; });
+    const mid = g.records[Math.floor(g.records.length / 2)];
+    const tools = el('div', { className: 'tools' });
+    if (!newDay) tools.append(button('Join with group above', () => joinAbove(n)));
+    if (g.records.length > 1) tools.append(button(g.splitting ? 'Stop splitting' : 'Split', () => { g.splitting = !g.splitting; g.open = true; drawGroups(); }));
+    const panel = el('section', { className: 'panel group' },
+      el('h2', { textContent: `${g.kind === 'drive' ? 'On the way' : 'Stop'} ${g.records[0].time.slice(0, 5)}` }),
+      el('label', { className: 'field', htmlFor: `place${n}`, textContent: 'Place' }), place,
+      el('a', { className: 'small', href: `https://www.google.com/maps?q=${mid.lat},${mid.lon}`, target: '_blank', rel: 'noopener', textContent: 'Where was this? (opens Google Maps)' }),
+      g.info, list, tools);
+    return newDay ? [el('h2', { className: 'day', textContent: dayName(date) }), panel] : [panel];
   }));
   refresh();
 }
@@ -67,31 +104,33 @@ function refresh() {
   const todo = [];
   if (!state) todo.push('choose the province');
   if (!(Number.isInteger(+$('observers').value) && +$('observers').value >= 1)) todo.push('fill in how many people were birding');
-  let any = false;
-  for (const day of days) {
-    day.list = Convert.checklist(day.records, $('complete').checked);
-    const l = day.list;
-    day.info.replaceChildren();
-    if (!l) { day.info.append('Nothing ticked: this day is left out.'); continue; }
-    any = true;
+  const unnamed = [];
+  for (const g of groups) {
+    const l = g.list = Convert.checklist(g.records, $('complete').checked, g.kind);
+    g.info.replaceChildren();
+    if (!l) { g.info.append('Nothing ticked: this group is left out.'); continue; }
     const km = l.miles ? `, ${(l.miles * 1.609).toFixed(1)} km` : '';
-    day.info.append(el('p', { textContent: `${l.start}–${l.end}, ${l.species.size} species, ${l.protocol}${l.duration ? `, ${l.duration} min` : ''}${km}, ${l.complete ? 'complete' : 'not complete'}` }));
-    if (day.place.includes(',')) day.info.append(el('div', { className: 'warn', textContent: "eBird files can't hold a comma in the place name; it becomes a semicolon." }));
-    day.info.append(...l.warnings.map((w) => el('div', { className: 'warn', textContent: w })));
-    if (!day.place.trim()) todo.push(days.length > 1 ? `name the place for ${day.date}` : 'name the place');
+    const n = l.species.size;
+    g.info.append(el('p', { textContent: `${l.start === l.end ? l.start : `${l.start}–${l.end}`}, ${n} species, ${l.protocol}${l.duration ? `, ${l.duration} min` : ''}${km}, ${l.complete ? 'complete' : 'not complete'}` }));
+    if (g.place.includes(',')) g.info.append(el('div', { className: 'warn', textContent: "eBird files can't hold a comma in the place name; it becomes a semicolon." }));
+    g.info.append(...l.warnings.map((w) => el('div', { className: 'warn', textContent: w })));
+    if (!g.place.trim()) unnamed.push(l.start);
   }
-  if (!any) todo.push('tick at least one bird');
-  $('todo').textContent = todo.length ? `Still to do: ${todo.join(', ')}.` : '';
+  const used = groups.filter((g) => g.list).length;
+  $('groupInfo').textContent = `Your list is split into ${groups.length} ${groups.length === 1 ? 'group' : 'groups'}. Each becomes one eBird checklist.`;
+  if (unnamed.length) todo.push(`name the ${unnamed.length === 1 ? 'stop' : 'stops'} at ${unnamed.join(', ')}`);
+  if (!used) todo.push('tick at least one bird');
+  $('todo').textContent = todo.length ? `Still to do: ${todo.join('; ')}.` : `Ready: ${used} ${used === 1 ? 'checklist' : 'checklists'}.`;
   $('download').disabled = todo.length > 0;
   $('after').hidden = true; // a change makes the last download out of date
 }
 
 function download() {
   const opts = { state: $('state').value, country: 'ZA', observers: +$('observers').value };
-  const used = days.filter((d) => d.list);
-  const text = used.map((d) => Convert.toEbird(d.list, { ...opts, place: d.place.trim() })).join('');
-  const place = used[0].place.trim().replace(/[\\/:*?"<>|,]+/g, ' ').trim();
-  const name = `${used[0].date.replace(/\//g, '')} ${place} ebird import.csv`;
+  const used = groups.filter((g) => g.list);
+  const text = used.map((g) => Convert.toEbird(g.list, { ...opts, place: g.place.trim() })).join('');
+  const what = used.length === 1 ? used[0].place.trim().replace(/[\\/:*?"<>|,]+/g, ' ').trim() : `${used.length} checklists`;
+  const name = `${used[0].list.date.replace(/\//g, '')} ${what} ebird import.csv`;
   const a = el('a', { href: URL.createObjectURL(new Blob([text], { type: 'text/csv' })), download: name });
   document.body.append(a);
   a.click();

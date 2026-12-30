@@ -6,6 +6,10 @@
   const MIN_EFFORT_MIN = 5;   // shorter than this, or a single record, is reported as Incidental
   const LONG_GAP_MIN = 60;
   const FAR_KM = 1.5;
+  const STEP_KM = 1;       // records closer than this to the one before belong to the same stop
+  const STEP_GAP_MIN = 75; // ...and no longer apart than this (lists go quiet when only new species are logged)
+  const STOP_MIN = 10;     // a stop lasts at least this long and has 2 or more records, else it is part of a drive
+  const DRIVE_GAP_MIN = 30;
 
   // BirdLasser names that eBird's English (IOC) list does not have, for southern African birds.
   const NAMES = {
@@ -77,9 +81,46 @@
     return 2 * 6371 * Math.asin(Math.sqrt(h));
   }
 
-  // One checklist for the ticked records of one day. Null when nothing is ticked.
-  function checklist(dayRecords, complete) {
-    const inc = dayRecords.filter((r) => r.include);
+  function centre(recs) {
+    const mean = (k) => recs.reduce((t, r) => t + r[k], 0) / recs.length;
+    return { lat: mean('lat'), lon: mean('lon') };
+  }
+
+  // Splits sorted records into suggested checklists: stops, and drives in pieces eBird accepts.
+  // -> [{ kind: 'stop' | 'drive', records }], each within one day.
+  function group(records) {
+    const after = (a, b) => minutes(b.time) - minutes(a.time);
+    const runs = [];
+    for (const r of records) {
+      const run = runs[runs.length - 1], p = run && run[run.length - 1];
+      if (p && p.date === r.date && km(p, r) <= STEP_KM && after(p, r) <= STEP_GAP_MIN) run.push(r);
+      else runs.push([r]);
+    }
+    const parts = [];
+    for (const run of runs) {
+      const last = parts[parts.length - 1];
+      const sameDay = last && last.records[0].date === run[0].date;
+      const kind = run.length > 1 && after(run[0], run[run.length - 1]) >= STOP_MIN ? 'stop' : 'drive';
+      const join = sameDay && last.kind === kind && (kind === 'drive' || km(centre(last.records), centre(run)) <= STEP_KM);
+      if (join) last.records.push(...run); else parts.push({ kind, records: [...run] });
+    }
+    return parts.flatMap((part) => {
+      if (part.kind === 'stop') return [part];
+      const pieces = [];
+      let dist = 0;
+      for (const r of part.records) {
+        const piece = pieces[pieces.length - 1], p = piece && piece[piece.length - 1];
+        const step = p ? km(p, r) : 0;
+        if (p && dist + step <= TRAVEL_MAX_KM && after(p, r) <= DRIVE_GAP_MIN) { piece.push(r); dist += step; }
+        else { pieces.push([r]); dist = 0; }
+      }
+      return pieces.map((records) => ({ kind: 'drive', records }));
+    });
+  }
+
+  // One checklist for the ticked records of one group. Null when nothing is ticked.
+  function checklist(groupRecords, complete, kind = 'stop') {
+    const inc = groupRecords.filter((r) => r.include);
     if (!inc.length) return null;
     let dist = 0, spread = 0, gap = 0;
     for (let i = 0; i < inc.length; i++) {
@@ -95,11 +136,11 @@
     const species = new Map();
     for (const r of inc) species.set(r.ebird, Math.max(species.get(r.ebird) || 0, r.count));
     // eBird wants "not complete" when a detected species is left out on purpose.
-    const leftOut = dayRecords.some((r) => !r.include && !species.has(r.ebird));
+    const leftOut = groupRecords.some((r) => !r.include && !species.has(r.ebird));
     const warnings = [];
     if (protocol === 'Traveling' && dist > TRAVEL_MAX_KM) warnings.push(`You moved about ${dist.toFixed(1)} km. eBird suggests less than ${TRAVEL_MAX_KM} km per checklist.`);
-    if (spread > FAR_KM) warnings.push(`These birds are up to ${spread.toFixed(1)} km apart, so they may be from more than one place. This page puts them all at one place.`);
-    if (gap > LONG_GAP_MIN) warnings.push(`There is a gap of ${Math.round(gap)} minutes between two birds. Was it one outing?`);
+    if (kind === 'stop' && spread > FAR_KM) warnings.push(`These birds are up to ${spread.toFixed(1)} km apart, so they may be from more than one place. If so, split the group.`);
+    if (gap > LONG_GAP_MIN) warnings.push(`There is a gap of ${Math.round(gap)} minutes between two birds. If you left and came back, split the group.`);
     const mid = inc[Math.floor(inc.length / 2)];
     return {
       date: inc[0].date, start: inc[0].time.slice(0, 5), end: inc[inc.length - 1].time.slice(0, 5),
@@ -121,5 +162,5 @@
     ].map(clean).join(',')).join('\r\n') + '\r\n';
   }
 
-  root.Convert = { parseCsv, readBirdLasser, checklist, toEbird, NAMES };
+  root.Convert = { parseCsv, readBirdLasser, group, checklist, toEbird, NAMES };
 })(globalThis);
