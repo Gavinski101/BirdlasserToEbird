@@ -26,13 +26,12 @@ function showError(msg) {
   $('error').hidden = !msg;
 }
 
-// how = 'chosen' or 'shared'. The file type is shown because phones label BirdLasser files differently.
-async function load(buffer, name, type, how) {
+async function load(buffer) {
   showError('');
   $('after').hidden = true;
   $('work').hidden = true;
   groups = [];
-  $('fileInfo').textContent = `File ${how}: ${name || '(no name)'}, type "${type || 'none'}", ${buffer.byteLength} bytes`;
+  $('fileInfo').textContent = 'File uploaded';
   try {
     const { records, unidentified, bad } = Convert.readBirdLasser(new TextDecoder('utf-8').decode(buffer));
     if (!records.length) throw new Error('No birds found in this file.');
@@ -307,7 +306,7 @@ function savePrefs() {
 
 $('file').addEventListener('change', async (e) => {
   const f = e.target.files[0];
-  if (f) await load(await f.arrayBuffer(), f.name, f.type, 'chosen');
+  if (f) await load(await f.arrayBuffer());
   e.target.value = ''; // so the same file can be chosen again after a change
 });
 for (const id of ['state', 'observers', 'complete']) $(id).addEventListener('input', () => { savePrefs(); refresh(); });
@@ -384,7 +383,7 @@ async function takeShared() {
     showError(`BirdLasser shared no file, only this text: "${get('x-text')}". Save the export and use "Choose BirdLasser file".`);
     return;
   }
-  await load(await res.arrayBuffer(), get('x-name'), get('x-type'), 'shared');
+  await load(await res.arrayBuffer());
 }
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
