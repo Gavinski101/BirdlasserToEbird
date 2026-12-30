@@ -23,7 +23,9 @@
   <main>
     <section class="panel">
       <h2>1. Your BirdLasser list</h2>
-      <p class="muted">Test version. Your bird list stays on this device. Only the rough position of each group is sent, to look up nearby eBird hotspots, or a road or place name from Geoapify if there is none; our server doesn't save it.</p>
+      <p id="howTo">Export your list in BirdLasser, then choose the file here.</p>
+      <p id="shareTip" hidden>Export your list in BirdLasser and share it to <strong>BirdlasserToEbird</strong>, or choose the file here.</p>
+      <p id="iosTip" hidden>Export your list in BirdLasser, tap <strong>Save to Files</strong>, then choose the file here.</p>
       <input type="file" id="file">
       <label class="btn" for="file">Choose BirdLasser file</label>
       <div id="fileInfo" class="small" role="status"></div>
@@ -54,15 +56,13 @@
       <section class="panel">
         <h2>3. Check the groups</h2>
         <p id="groupInfo"></p>
-        <p class="small muted">Tap Edit to change a place, join or split groups, or leave birds out.
-          "Heard" is only shown here, never sent to eBird.</p>
+        <p>Check the place names. Tap <strong>Edit</strong> to change something or leave a bird out.</p>
         <p class="small muted" id="credit" hidden>Hotspots from <a href="https://ebird.org" target="_blank" rel="noopener">eBird.org</a>.
           Road and "Near" names: Powered by <a href="https://www.geoapify.com/" target="_blank" rel="noopener">Geoapify</a>,
           © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>.</p>
         <p id="hotspotInfo" class="small" role="status"></p>
         <button type="button" class="btn ghost small-btn" id="hotspotRetry" hidden>Try again</button>
-        <p class="small muted" id="hotspotHelp" hidden>The nearest hotspot isn't always the right one, so check the names. To find another,
-          copy its exact name from <a id="hotspots" target="_blank" rel="noopener">eBird's hotspot list</a>.</p>
+        <p class="small muted" id="hotspotHelp" hidden>Another hotspot? Copy its exact name from <a id="hotspots" target="_blank" rel="noopener">eBird's list</a>.</p>
       </section>
       <div id="groups"></div>
 
@@ -77,14 +77,14 @@
               <a href="https://ebird.org/prefs" target="_blank" rel="noopener">eBird Preferences</a>.
               With any other setting eBird won't recognise some birds. Change it back afterwards if you like.</li>
             <li>Open <a href="https://ebird.org/import/upload.form" target="_blank" rel="noopener">eBird's import page</a>
-              and choose the format <strong>eBird Record Format (Extended)</strong>.</li>
+              (use the website, not the eBird app) and choose the format <strong>eBird Record Format (Extended)</strong>.</li>
             <li>Pick the file you just downloaded.</li>
           </ol>
           <p class="small muted">Don't import the same list twice: eBird would get every checklist double.</p>
         </div>
       </section>
     </div>
-    <p class="small muted">Free to use. Not connected to or endorsed by BirdLasser, eBird or the Cornell Lab. v0.1.5</p>
+    <p class="small muted">Not connected to BirdLasser or eBird. <a href="terms.html">Terms and privacy</a>. Test version v0.1.6</p>
   </main>
   <!-- Install steps: iPhone / iPad and browsers without an install popup -->
   <div class="sheet-bg" id="installSheet" hidden>

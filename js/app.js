@@ -337,6 +337,10 @@ addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvt 
 addEventListener('appinstalled', () => { installEvt = null; installSeen = false; updateInstall(); });
 function updateInstall() {
   $('installBtn').hidden = isStandalone() || !(installEvt || installSeen || isIOS || isFirefoxAndroid);
+  // Only an installed app is in Android's share menu. iPhones and iPads never offer web apps there.
+  $('shareTip').hidden = !(isStandalone() && /Android/.test(UA) && !isFirefoxAndroid);
+  $('iosTip').hidden = !isIOS;
+  $('howTo').hidden = !$('shareTip').hidden || !$('iosTip').hidden;
 }
 function installSteps() {
   if (isIOS) {
