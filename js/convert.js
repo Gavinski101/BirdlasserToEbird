@@ -41,6 +41,9 @@
   function readBirdLasser(text) {
     const [head, ...body] = parseCsv(text);
     if (!head) throw new Error('The file is empty.');
+    if (head.length === 19 && ['Traveling', 'Stationary', 'Incidental'].includes(head[12])) {
+      throw new Error('This file is already an eBird import file, so there is nothing to convert. Choose the file you exported from BirdLasser; its name usually starts with "BirdLasser_".');
+    }
     const missing = NEEDED.filter((n) => !head.includes(n));
     if (missing.length) throw new Error(`This doesn't look like a BirdLasser export. Missing columns: ${missing.join(', ')}.`);
     const records = [];

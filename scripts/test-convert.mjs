@@ -43,5 +43,6 @@ assert.equal(checklist([], true), null);
 
 assert.throws(() => readBirdLasser('a,b\n1,2\n'), /Missing columns/);
 assert.throws(() => readBirdLasser(''), /empty/);
+assert.throws(() => readBirdLasser(toEbird(l, opts)), /already an eBird import file/);
 assert.equal(make('A,2026/01/02,,-34,22,Seen,X,N').bad, 1);
 console.log('All conversion checks passed');
