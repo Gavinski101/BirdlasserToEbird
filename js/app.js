@@ -2,7 +2,9 @@ const $ = (id) => document.getElementById(id);
 const PREFS = 'bird-list-bridge-v1'; // province and number of people, remembered on this device
 const PLACES = 'bird-list-bridge-places'; // names typed before: [[name, lat, lon]]
 const found = new Map(); // hotspots near a position: 'lat,lon' -> [{ name, km, state }]
-let groups = []; // [{ kind, records, place, typed, open, splitting }], each becomes one eBird checklist
+const NAMES = 'bird-list-bridge-names'; // map names already looked up: { 'lat,lon': name }, '' = the map has none
+let tidied = false; // groups at the same hotspot are joined once per file, not again after the user splits them
+let groups = []; // [{ kind, records, place, guess, typed, edit, checked, open, splitting, hint, joined }], each becomes one eBird checklist
 
 function el(tag, props = {}, ...kids) {
   const e = Object.assign(document.createElement(tag), props);
@@ -34,6 +36,7 @@ async function load(buffer, name, type, how) {
     const { records, unidentified, bad } = Convert.readBirdLasser(new TextDecoder('utf-8').decode(buffer));
     if (!records.length) throw new Error('No birds found in this file.');
     groups = Convert.group(records);
+    tidied = false;
     for (const g of groups) g.open = groups.length <= 2;
     suggestPlaces();
     getHotspots();
@@ -49,10 +52,11 @@ async function load(buffer, name, type, how) {
 }
 
 const birdCount = (g) => {
-  const heard = g.records.filter((r) => r.heard).length;
-  return `${g.records.length} ${g.records.length === 1 ? 'bird' : 'birds'}${heard ? `, ${heard} heard` : ''}`;
+  const n = g.records.filter((r) => r.include).length;
+  return `${n} ${n === 1 ? 'bird' : 'birds'}`;
 };
 const enRoute = (g) => (g.kind === 'drive' ? `En route ${g.records[0].time.slice(0, 5)}` : '');
+const shortDay = (date) => new Date(`${date.replace(/\//g, '-')}T12:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
 const dayName = (date) => new Date(`${date.replace(/\//g, '-')}T12:00`).toLocaleDateString('en-ZA', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 
 function button(text, onClick) {
@@ -70,7 +74,10 @@ function suggestPlaces() {
   for (const g of groups) {
     const s = Convert.suggest(g, places, found.get(spot(g)) || []);
     g.nearby = s.nearby;
-    if (!g.typed) g.place = s.name || enRoute(g);
+    if (g.typed) continue;
+    const near = stored(NAMES, {})[spot(g)];
+    g.guess = !s.sure && g.kind === 'stop';
+    g.place = s.name || enRoute(g) || (near ? `Near ${near}` : `Stop ${shortDay(g.records[0].date)} ${g.records[0].time.slice(0, 5)}`);
   }
 }
 
@@ -78,7 +85,8 @@ function suggestPlaces() {
 function joinAbove(n) {
   const [a, b] = [groups[n - 1], groups[n]];
   const typed = [a, b].find((g) => g.typed && g.place.trim());
-  groups.splice(n - 1, 2, { kind: 'stop', records: [...a.records, ...b.records], place: typed ? typed.place : '', typed: !!typed, open: a.open || b.open });
+  groups.splice(n - 1, 2, { kind: 'stop', records: [...a.records, ...b.records], place: typed ? typed.place : '', typed: !!typed, open: a.open || b.open, hint: a.hint || b.hint, edit: true });
+  tidied = true;
   suggestPlaces();
   drawGroups();
   getHotspots();
@@ -86,8 +94,9 @@ function joinAbove(n) {
 
 function splitAt(n, i) {
   const g = groups[n];
-  const rest = { kind: g.kind, records: g.records.slice(i), open: true };
-  groups.splice(n, 1, { ...g, records: g.records.slice(0, i), open: true, splitting: false }, rest);
+  const rest = { kind: g.kind, records: g.records.slice(i), open: true, edit: true };
+  groups.splice(n, 1, { ...g, records: g.records.slice(0, i), open: true, splitting: false, joined: '' }, rest);
+  tidied = true;
   suggestPlaces();
   drawGroups();
   getHotspots();
@@ -100,6 +109,7 @@ function drawGroups() {
     g.info = el('div', { className: 'small' });
     const place = el('input', { type: 'text', id: `place${n}`, value: g.place, autocomplete: 'off', placeholder: 'Hotspot name or your own name' });
     place.addEventListener('input', () => { g.place = place.value; g.typed = true; refresh(); });
+    const joined = el('p', { className: 'small', hidden: !g.joined, textContent: `The birds from ${g.joined} are at the same hotspot, so they were joined to this group. Use Split to undo.` });
     const picks = el('div', { className: 'tools' }, ...(g.nearby || []).map((x) => button(`${x.name} (${x.km.toFixed(1)} km)`, () => {
       g.place = place.value = x.name; g.typed = true; refresh();
     })));
@@ -112,19 +122,33 @@ function drawGroups() {
       row.append(el('span', { className: 'time', textContent: r.time.slice(0, 5) }));
       return g.splitting && i ? [button(`Split here: new group from ${r.time.slice(0, 5)}`, () => splitAt(n, i)), row] : [row];
     }).flat();
-    const list = el('details', { open: !!g.open }, el('summary', { textContent: birdCount(g) }), ...birds);
+    const list = el('details', { open: !!g.open }, el('summary', { textContent: 'Birds' }), ...birds);
     list.addEventListener('toggle', () => { g.open = list.open; });
     const mid = g.records[Math.floor(g.records.length / 2)];
     const tools = el('div', { className: 'tools' });
     if (!newDay) tools.append(button('Join with group above', () => joinAbove(n)));
     if (g.records.length > 1) tools.append(button(g.splitting ? 'Stop splitting' : 'Split', () => { g.splitting = !g.splitting; g.open = true; drawGroups(); }));
-    const fromEbird = (g.nearby || []).some((x) => x.hotspot);
-    const credit = el('p', { className: 'small muted credit', hidden: !fromEbird }, 'Hotspots from ', el('a', { href: 'https://ebird.org', target: '_blank', rel: 'noopener', textContent: 'eBird.org' }));
-    const panel = el('section', { className: 'panel group' },
-      el('h2', { textContent: `${g.kind === 'drive' ? 'On the way' : 'Stop'} ${g.records[0].time.slice(0, 5)}` }),
-      el('label', { className: 'field', htmlFor: `place${n}`, textContent: 'Place' }), place, picks, credit,
+    // Closed, a card only shows the place and the number of birds. Closing it again counts as having checked it.
+    const more = el('div', { hidden: !g.edit },
+      el('label', { className: 'field', htmlFor: `place${n}`, textContent: 'Place' }), place, joined, picks,
       el('a', { className: 'small', href: `https://www.google.com/maps?q=${mid.lat},${mid.lon}`, target: '_blank', rel: 'noopener', textContent: 'Where was this? (opens Google Maps)' }),
       g.info, list, tools);
+    const edit = button(g.edit ? 'Done' : 'Edit', () => {
+      g.edit = !g.edit;
+      if (!g.edit) g.checked = true;
+      more.hidden = !g.edit;
+      edit.textContent = g.edit ? 'Done' : 'Edit';
+      edit.setAttribute('aria-expanded', g.edit);
+      refresh();
+    });
+    edit.setAttribute('aria-expanded', !!g.edit);
+    g.title = el('div', { className: 'place-name' });
+    g.sum = el('div', { className: 'small muted' });
+    g.tag = el('span', { className: 'tag check', textContent: 'Please check' });
+    const panel = el('section', { className: 'panel group' },
+      el('div', { className: 'card-head' },
+        el('div', {}, el('h2', { className: 'when' }, `${g.kind === 'drive' ? 'On the way' : 'Stop'} ${g.records[0].time.slice(0, 5)} `, g.tag), g.title, g.sum), edit),
+      more);
     return newDay ? [el('h2', { className: 'day', textContent: dayName(date) }), panel] : [panel];
   }));
   refresh();
@@ -138,9 +162,14 @@ function refresh() {
   if (!state) todo.push('choose the province');
   if (!(Number.isInteger(+$('observers').value) && +$('observers').value >= 1)) todo.push('fill in how many people were birding');
   const unnamed = [];
+  const guesses = [];
   for (const g of groups) {
     const l = g.list = Convert.checklist(g.records, $('complete').checked, g.kind);
     g.info.replaceChildren();
+    const guess = g.guess && !g.typed && !g.checked;
+    g.title.textContent = g.place.trim() || 'No name yet';
+    g.sum.textContent = l ? birdCount(g) : 'Left out: nothing ticked';
+    g.tag.hidden = !l || g.checked || !(guess || l.warnings.length);
     if (!l) { g.info.append('Nothing ticked: this group is left out.'); continue; }
     const km = l.miles ? `, ${(l.miles * 1.609).toFixed(1)} km` : '';
     const n = l.species.size;
@@ -148,12 +177,15 @@ function refresh() {
     if (g.place.includes(',')) g.info.append(el('div', { className: 'warn', textContent: "eBird files can't hold a comma in the place name, so it becomes a semicolon. If this is a hotspot, move the checklist to it in eBird afterwards." }));
     g.info.append(...l.warnings.map((w) => el('div', { className: 'warn', textContent: w })));
     if (!g.place.trim()) unnamed.push(l.start);
+    if (guess) guesses.push(l.start);
   }
   const used = groups.filter((g) => g.list).length;
   $('groupInfo').textContent = `Your list is split into ${groups.length} ${groups.length === 1 ? 'group' : 'groups'}. Each becomes one eBird checklist.`;
+  $('credit').hidden = !found.size;
   if (unnamed.length) todo.push(`name the ${unnamed.length === 1 ? 'stop' : 'stops'} at ${unnamed.join(', ')}`);
   if (!used) todo.push('tick at least one bird');
   $('todo').textContent = todo.length ? `Still to do: ${todo.join('; ')}.` : `Ready: ${used} ${used === 1 ? 'checklist' : 'checklists'}.`;
+  if (guesses.length) $('todo').append(` ${guesses.length === 1 ? 'This name is a guess' : 'These names are guesses'}, please check: ${guesses.join(', ')}.`);
   $('download').disabled = todo.length > 0;
   $('after').hidden = true; // a change makes the last download out of date
 }
@@ -187,11 +219,11 @@ function rememberPlaces(used) {
   store(PLACES, [...places.values()]);
 }
 
-// Asks the lookup server for hotspots near the stops. Only rounded positions are sent, no birds or dates.
+// Asks the lookup server for hotspots near the groups. Only rounded positions are sent, no birds or dates.
 async function getHotspots() {
-  const need = [...new Set(groups.filter(Convert.oneSpot).map(spot))].filter((k) => !found.has(k));
+  const need = [...new Set(groups.map(spot))].filter((k) => !found.has(k));
   const say = (t) => { $('hotspotInfo').textContent = t; $('hotspotRetry').hidden = true; };
-  if (!need.length) return;
+  if (!need.length) { tidy(); redraw(); getNames(); return; }
   say('Looking up eBird hotspots…');
   try {
     for (let i = 0; i < need.length; i += 60) {
@@ -202,6 +234,7 @@ async function getHotspots() {
       part.forEach((k, n) => found.set(k, stops[n] || []));
     }
     say('');
+    tidy();
   } catch (e) {
     say(e.message === '429' ? 'Too many hotspot lookups today. Type the names yourself, or try again tomorrow.'
       : "Couldn't look up the hotspots. Type the names yourself, or try again when you're online.");
@@ -213,10 +246,34 @@ async function getHotspots() {
     const [best] = Object.entries(count).sort((a, b) => b[1] - a[1]);
     if (best) { $('state').value = best[0]; savePrefs(); }
   }
+  redraw();
+  getNames();
+}
+
+function tidy() {
+  if (!tidied) groups = Convert.joinSame(groups, (g) => found.get(spot(g)) || []);
+  tidied = true;
+}
+
+function redraw() {
   const editing = document.activeElement?.id; // don't throw the user out of a name being typed
   suggestPlaces();
   drawGroups();
   if (editing?.startsWith('place')) $(editing)?.focus();
+}
+
+// Map names for stops that have no hotspot or name of their own. Kept on this device, so each is asked once.
+async function getNames() {
+  const known = stored(NAMES, {});
+  const need = [...new Set(groups.filter((g) => g.guess && !g.typed && g.place.startsWith('Stop ') && found.has(spot(g))).map(spot))].filter((k) => !(k in known)).slice(0, 10);
+  if (!need.length) return;
+  try {
+    const res = await fetch(HOTSPOT_URL, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ names: need.map((k) => k.split(',').map(Number)) }) });
+    if (!res.ok) return; // the "Stop ..." names stay
+    const { names } = await res.json();
+    store(NAMES, { ...stored(NAMES, {}), ...Object.fromEntries(need.map((k, i) => [k, names[i]]).filter((x) => typeof x[1] === 'string')) });
+    redraw();
+  } catch { /* offline: the "Stop ..." names stay */ }
 }
 
 function savePrefs() {

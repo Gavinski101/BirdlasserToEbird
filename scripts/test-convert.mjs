@@ -1,7 +1,7 @@
 // node scripts/test-convert.mjs : checks the conversion rules with made-up records.
 import assert from 'node:assert/strict';
 import '../js/convert.js';
-const { readBirdLasser, group, suggest, checklist, toEbird } = globalThis.Convert;
+const { readBirdLasser, group, suggest, joinSame, checklist, toEbird } = globalThis.Convert;
 
 const HEAD = "English IOC,Date,Time,Latitude,Longitude,Seen/Heard,Count,Don't count towards lifelist";
 const make = (...rows) => readBirdLasser(`\uFEFF${HEAD}\r\n${rows.join('\r\n')}\r\n`);
@@ -57,7 +57,19 @@ const s = suggest(g[0], [], hs);
 assert.deepEqual([s.name, s.nearby.map((x) => x.name)], ['Near', ['Near', 'Far']]);
 assert.equal(suggest(g[0], [['Mine', -34.001, 22]], hs).name, 'Mine');
 assert.equal(suggest(g[0], [], hs.slice(1)).name, '');
-assert.deepEqual(suggest(g[1], [], hs), { name: '', nearby: [] });
+assert.deepEqual(suggest(g[1], [], hs), { name: '', sure: false, nearby: [] });
+
+// Same nearest hotspot and one part close to it = one visit; a long gap only gives the name.
+const visit = (second, nearKm, other = 'Lake') => {
+  const gs = group(make(at(2, '08:00', -34), at(2, '08:20', -34), at(2, second, -34.03)).records);
+  assert.equal(gs.length, 2);
+  return joinSame(gs, (x) => (x === gs[0] ? [{ name: 'Lake', km: 3.4 }] : [{ name: other, km: nearKm }]));
+};
+let v = visit('08:40', 0.7);
+assert.deepEqual([v.length, v[0].joined, suggest(v[0], [], []).name, suggest(v[0], [], []).sure], [1, '08:40', 'Lake', false]);
+v = visit('09:10', 0.7);
+assert.deepEqual([v.length, v[0].hint, v[1].hint], [2, 'Lake', undefined]);
+for (const w of [visit('08:40', 2), visit('08:40', 0.7, 'Dam'), visit('09:30', 0.7)]) assert.deepEqual([w.length, w[0].hint], [2, undefined]);
 
 assert.throws(() => readBirdLasser('a,b\n1,2\n'), /Missing columns/);
 assert.throws(() => readBirdLasser(''), /empty/);

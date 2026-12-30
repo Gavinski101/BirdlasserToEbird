@@ -18,7 +18,7 @@
   <main>
     <section class="panel">
       <h2>1. Your BirdLasser list</h2>
-      <p class="muted">Test version. Your bird list stays on this device. Only the rough position of each stop is sent, to look up nearby eBird hotspots; it isn't saved.</p>
+      <p class="muted">Test version. Your bird list stays on this device. Only the rough position of each group is sent, to look up nearby eBird hotspots, or a place name on OpenStreetMap if there is none; our server doesn't save it.</p>
       <input type="file" id="file">
       <label class="btn" for="file">Choose BirdLasser file</label>
       <button class="btn ghost block" id="install" hidden>Install the app (to share lists to it)</button>
@@ -50,8 +50,10 @@
       <section class="panel">
         <h2>3. Check the groups</h2>
         <p id="groupInfo"></p>
-        <p class="small muted">Name each stop. Join or split groups if the guess is wrong, and untick birds you don't want
-          in eBird. "Heard" is only shown here, never sent to eBird.</p>
+        <p class="small muted">Tap Edit to change a place, join or split groups, or leave birds out.
+          "Heard" is only shown here, never sent to eBird.</p>
+        <p class="small muted" id="credit" hidden>Hotspots from <a href="https://ebird.org" target="_blank" rel="noopener">eBird.org</a>.
+          Names starting with "Near" © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>.</p>
         <p id="hotspotInfo" class="small" role="status"></p>
         <button type="button" class="btn ghost small-btn" id="hotspotRetry" hidden>Try again</button>
         <p class="small muted" id="hotspotHelp" hidden>The nearest hotspot isn't always the right one, so check the names. To find another,
@@ -77,7 +79,7 @@
         </div>
       </section>
     </div>
-    <p class="small muted">Free to use. Not connected to or endorsed by BirdLasser, eBird or the Cornell Lab. v0.1.0</p>
+    <p class="small muted">Free to use. Not connected to or endorsed by BirdLasser, eBird or the Cornell Lab. v0.1.1</p>
   </main>
   <script src="js/convert.js"></script>
   <script src="js/config.js"></script>

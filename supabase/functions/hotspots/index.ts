@@ -1,9 +1,14 @@
 // Bird List Bridge: names of the eBird hotspots near each stop of a bird list.
 // POST { "points": [[lat, lon], ...] } -> { "stops": [[{ name, km, state }, ...], ...] }, nearest first.
+// POST { "names": [[lat, lon], ...] } -> { "names": ["Mistkraal", "", null, ...] }, for stops without a hotspot nearby.
 //
 // The eBird key is the secret EBIRD_API_KEY: it stays on the server and is never sent back or logged.
 // eBird's terms forbid publishing its data, so only a few names near each point are returned, never the
 // list, and lookups per day are limited. Positions are not saved or logged.
+// Place names come from OpenStreetMap's Nominatim. Its rules (https://operations.osmfoundation.org/policies/nominatim/):
+// at most 1 request a second for the whole app, a name of our own, credit in the app, moderate use, no copying of
+// areas. nameSlot() keeps to the first across all users. The secret NAME_SEARCH_URL switches to another service,
+// or to none with "off", without changing the app.
 // Needs supabase/1-hotspot-tables.sql. "Verify JWT" must be off: users don't sign in.
 
 const ORIGINS = ['https://gavinski101.github.io', 'null']; // 'null' = index.html opened from a folder
@@ -15,6 +20,11 @@ const MAX_POINTS = 60;     // stops in one request
 const MAX_PER_USER = 600;  // stops a day
 const MAX_ALL = 20000;     // stops a day, everyone together
 const DAY = 864e5;
+const AGENT = 'BirdListBridge/0.1';
+const NAMES_AT_ONCE = 10;
+const NAMES_PER_USER = 40; // a day
+const NAMES_ALL = 500;     // a day, everyone together
+const SLOT_MS = 1500;      // one place name request per slot, for the whole app
 
 let memory = null; // { at, list: [[name, lat, lon, state]] }, kept while this instance runs
 
@@ -43,7 +53,7 @@ async function hotspots() {
   if (fresh(memory)) return memory.list;
   try {
     // Without a name of our own, eBird answers 418 to the server's standard one ("Deno/...").
-    const headers = { 'x-ebirdapitoken': env('EBIRD_API_KEY').trim(), 'user-agent': 'BirdListBridge/0.1' };
+    const headers = { 'x-ebirdapitoken': env('EBIRD_API_KEY').trim(), 'user-agent': AGENT };
     const res = await fetch(`https://api.ebird.org/v2/ref/hotspot/${REGION}?fmt=json`, { headers });
     if (!res.ok) throw new Error(`eBird ${res.status}`);
     const list = (await res.json()).map((h) => [h.locName, h.lat, h.lng, String(h.subnational1Code || '').split('-')[1] || '']);
@@ -71,6 +81,44 @@ function nearest(list, [lat, lon]) {
     .filter((h) => h.km <= NEAR_KM).sort((a, b) => a.km - b.km).slice(0, PER_POINT);
 }
 
+const allow = (key, n, max) => db('rpc/hotspot_allow', { p_who: key, p_points: n, p_max_who: max, p_max_all: MAX_ALL });
+
+// Books the next free time slot and waits for it. The database hands each slot out once.
+async function nameSlot() {
+  const first = Math.floor(Date.now() / SLOT_MS) + 1;
+  for (let slot = first; slot < first + 10; slot++) {
+    if (await allow(`slot ${slot}`, 1, 1) !== true) continue;
+    await new Promise((done) => setTimeout(done, Math.max(0, slot * SLOT_MS - Date.now())));
+    return true;
+  }
+  return false;
+}
+
+// The farm, village or road at each point; '' when the map only knows a ward or municipality, null when not asked.
+async function placeNames(points) {
+  const base = env('NAME_SEARCH_URL') || 'https://nominatim.openstreetmap.org/reverse';
+  const names = points.map(() => null); // null = not looked up, '' = the map has no name
+  if (base === 'off') return names;
+  for (let i = 0; i < points.length; i++) {
+    const [lat, lon] = points[i];
+    if (lat < -35 || lat > -22 || lon < 16 || lon > 33) continue; // South Africa only
+    if (await allow('names', 1, NAMES_ALL) !== true || !await nameSlot()) break;
+    try {
+      const url = `${base}?format=jsonv2&zoom=17&accept-language=en&lat=${lat.toFixed(3)}&lon=${lon.toFixed(3)}`;
+      const res = await fetch(url, { headers: { 'user-agent': AGENT }, signal: AbortSignal.timeout(8000) });
+      if (!res.ok) throw new Error(`place names ${res.status}`);
+      const a = (await res.json()).address || {};
+      const name = [a.isolated_dwelling, a.farm, a.hamlet, a.locality, a.village, a.neighbourhood, a.suburb, a.town, a.road]
+        .find((x) => x && !/\bward \d+|municipality/i.test(x));
+      names[i] = name ? String(name).slice(0, 80) : '';
+    } catch (e) {
+      console.warn(e.message);
+      break; // refused or slow: leave the service alone
+    }
+  }
+  return names;
+}
+
 // The caller's address is only used scrambled together with the date and a secret.
 async function who(req) {
   const ip = (req.headers.get('x-forwarded-for') || '').split(',')[0].trim();
@@ -90,14 +138,20 @@ Deno.serve(async (req) => {
   }
   if (!ORIGINS.includes(origin)) return answer(403, { error: 'not allowed' });
   if (req.method !== 'POST') return answer(405, { error: 'POST only' });
-  let points;
-  try { points = JSON.parse((await req.text()).slice(0, 5000)).points; } catch { return answer(400, { error: 'bad request' }); }
+  let points, wantNames;
+  try {
+    const body = JSON.parse((await req.text()).slice(0, 5000));
+    wantNames = Array.isArray(body.names);
+    points = wantNames ? body.names : body.points;
+  } catch { return answer(400, { error: 'bad request' }); }
   const ok = (p) => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite) && Math.abs(p[0]) <= 90 && Math.abs(p[1]) <= 180;
-  if (!Array.isArray(points) || !points.length || points.length > MAX_POINTS || !points.every(ok)) return answer(400, { error: 'bad request' });
+  if (!Array.isArray(points) || !points.length || points.length > (wantNames ? NAMES_AT_ONCE : MAX_POINTS) || !points.every(ok)) return answer(400, { error: 'bad request' });
 
   try {
-    const allowed = await db('rpc/hotspot_allow', { p_who: await who(req), p_points: points.length, p_max_who: MAX_PER_USER, p_max_all: MAX_ALL });
+    const user = await who(req);
+    const allowed = wantNames ? await allow(`${user} names`, points.length, NAMES_PER_USER) : await allow(user, points.length, MAX_PER_USER);
     if (allowed !== true) return answer(429, { error: 'too many lookups today' });
+    if (wantNames) return answer(200, { names: await placeNames(points) });
     const list = await hotspots();
     return answer(200, { stops: points.map((p) => nearest(list, p)) });
   } catch (e) {

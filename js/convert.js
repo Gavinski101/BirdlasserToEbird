@@ -138,7 +138,35 @@
     const hot = oneSpot(g) ? hotspots.map((h) => ({ name: h.name, hotspot: true, km: h.km })) : [];
     const sure = g.kind === 'stop' && hot[0] && hot[0].km <= SURE_KM ? hot[0].name : '';
     const nearby = [...own, ...hot].filter((x, i, all) => all.findIndex((y) => y.name === x.name) === i);
-    return { name: own[0] ? own[0].name : sure, nearby: nearby.slice(0, 4) };
+    const known = own[0] ? own[0].name : sure;
+    return { name: known || g.hint || '', sure: !!known, nearby: nearby.slice(0, 4) };
+  }
+
+  // Groups next to each other with the same nearest hotspot, one of them close to it, are one visit: joined if
+  // little time passed and the whole stays short enough, otherwise a stop only gets the name as a hint.
+  // hotspotsOf(g) -> [{ name, km }], nearest first.
+  function joinSame(groups, hotspotsOf) {
+    const out = [];
+    for (const g of groups) {
+      const b = { ...g, near: hotspotsOf(g)[0] };
+      const a = out[out.length - 1];
+      out.push(b);
+      if (!a || !a.near || !b.near || a.near.name !== b.near.name || Math.min(a.near.km, b.near.km) > SURE_KM) continue;
+      const [last, first] = [a.records[a.records.length - 1], b.records[0]];
+      const gap = (Date.parse(`${first.date.replace(/\//g, '-')}T${first.time}`) - Date.parse(`${last.date.replace(/\//g, '-')}T${last.time}`)) / 60000;
+      if (first.date !== last.date || gap < 0 || gap > LONG_GAP_MIN) continue;
+      const records = [...a.records, ...b.records];
+      let length = 0;
+      for (let i = 1; i < records.length; i++) length += km(records[i - 1], records[i]);
+      if (gap <= DRIVE_GAP_MIN && length <= TRAVEL_MAX_KM) {
+        const typed = [a, b].find((x) => x.typed && x.place.trim());
+        out.splice(-2, 2, { kind: 'stop', records, open: a.open || b.open, place: typed ? typed.place : '', typed: !!typed,
+          hint: a.near.name, joined: first.time.slice(0, 5), near: a.near.km < b.near.km ? a.near : b.near });
+      } else {
+        for (const x of [a, b]) if (x.kind === 'stop') x.hint = x.near.name;
+      }
+    }
+    return out;
   }
 
   // One checklist for the ticked records of one group. Null when nothing is ticked.
@@ -185,5 +213,5 @@
     ].map(clean).join(',')).join('\r\n') + '\r\n';
   }
 
-  root.Convert = { parseCsv, readBirdLasser, group, centre, oneSpot, suggest, checklist, toEbird, NAMES };
+  root.Convert = { parseCsv, readBirdLasser, group, centre, oneSpot, suggest, joinSame, checklist, toEbird, NAMES };
 })(globalThis);
