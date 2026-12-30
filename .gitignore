@@ -2,5 +2,7 @@
 CLAUDE.md
 _feedback/
 _logs/
+# eBird's terms (their text may not be re-posted)
+terms/
 # Bird lists hold places and dates, never publish
 *.csv

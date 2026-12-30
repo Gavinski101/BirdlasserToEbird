@@ -121,15 +121,15 @@
     });
   }
 
-  // Place names for a group. places and hotspots: [[name, lat, lon]]. -> { name, nearby: [{ name, km }] }
+  // Place names for a group. places and hotspots: [[name, lat, lon]]. -> { name, nearby: [{ name, km, hotspot }] }
   // name is only given when it is a safe guess; an exact hotspot name makes eBird file the list there.
   function suggest(g, places, hotspots) {
     const c = centre(g.records);
-    const near = (list, max) => list.map(([name, lat, lon]) => ({ name, km: km(c, { lat, lon }) }))
+    const near = (list, max, hotspot) => list.map(([name, lat, lon]) => ({ name, hotspot, km: km(c, { lat, lon }) }))
       .filter((x) => x.km <= max).sort((a, b) => a.km - b.km);
     const oneSpot = g.kind === 'stop' || g.records.every((r) => km(c, r) <= OWN_KM);
-    const own = oneSpot ? near(places, OWN_KM) : [];
-    const hot = near(hotspots, HOTSPOT_KM);
+    const own = oneSpot ? near(places, OWN_KM, false) : [];
+    const hot = near(hotspots, HOTSPOT_KM, true);
     const sure = g.kind === 'stop' && hot[0] && hot[0].km <= SURE_KM ? hot[0].name : '';
     const nearby = [...own, ...(oneSpot ? hot : [])].filter((x, i, all) => all.findIndex((y) => y.name === x.name) === i);
     return { name: own[0] ? own[0].name : sure, nearby: nearby.slice(0, 4) };

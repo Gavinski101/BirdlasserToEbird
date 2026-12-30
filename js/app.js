@@ -115,9 +115,11 @@ function drawGroups() {
     const tools = el('div', { className: 'tools' });
     if (!newDay) tools.append(button('Join with group above', () => joinAbove(n)));
     if (g.records.length > 1) tools.append(button(g.splitting ? 'Stop splitting' : 'Split', () => { g.splitting = !g.splitting; g.open = true; drawGroups(); }));
+    const fromEbird = (g.nearby || []).some((x) => x.hotspot);
+    const credit = el('p', { className: 'small muted credit', hidden: !fromEbird }, 'Hotspots from ', el('a', { href: 'https://ebird.org', target: '_blank', rel: 'noopener', textContent: 'eBird.org' }));
     const panel = el('section', { className: 'panel group' },
       el('h2', { textContent: `${g.kind === 'drive' ? 'On the way' : 'Stop'} ${g.records[0].time.slice(0, 5)}` }),
-      el('label', { className: 'field', htmlFor: `place${n}`, textContent: 'Place' }), place, picks,
+      el('label', { className: 'field', htmlFor: `place${n}`, textContent: 'Place' }), place, picks, credit,
       el('a', { className: 'small', href: `https://www.google.com/maps?q=${mid.lat},${mid.lon}`, target: '_blank', rel: 'noopener', textContent: 'Where was this? (opens Google Maps)' }),
       g.info, list, tools);
     return newDay ? [el('h2', { className: 'day', textContent: dayName(date) }), panel] : [panel];
@@ -188,8 +190,9 @@ async function getHotspots(force) {
   $('keyForget').hidden = !key;
   const have = stored(HOTSPOTS, {})[region];
   const say = (t) => { $('keyInfo').textContent = t; };
+  $('credit').hidden = !have;
   if (!key || !$('state').value) { say(key ? 'Choose the province to load its hotspots.' : ''); return; }
-  if (have && !force && Date.now() - have.at < HOTSPOT_DAYS * 864e5) { say(`${have.list.length} hotspots ready. Data: eBird.org`); return; }
+  if (have && !force && Date.now() - have.at < HOTSPOT_DAYS * 864e5) { say(`${have.list.length} hotspots ready.`); return; }
   say('Getting the hotspots from eBird…');
   try {
     const res = await fetch(`https://api.ebird.org/v2/ref/hotspot/${region}?fmt=json`, { headers: { 'x-ebirdapitoken': key } });
@@ -197,7 +200,8 @@ async function getHotspots(force) {
     if (!res.ok) throw new Error(res.status);
     const list = (await res.json()).map((h) => [h.locName, h.lat, h.lng]);
     store(HOTSPOTS, { ...stored(HOTSPOTS, {}), [region]: { at: Date.now(), list } });
-    say(`${list.length} hotspots ready. Data: eBird.org`);
+    $('credit').hidden = false;
+    say(`${list.length} hotspots ready.`);
     if (region === `ZA-${$('state').value}` && groups.length) { suggestPlaces(); drawGroups(); }
   } catch {
     say(have ? `Couldn't reach eBird; using the ${have.list.length} hotspots saved earlier.` : "Couldn't reach eBird. Try again when you're online.");

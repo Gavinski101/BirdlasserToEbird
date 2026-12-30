@@ -52,14 +52,17 @@
           <p class="small">eBird only gives its hotspots to people with their own free key. You do this once:</p>
           <ol class="small">
             <li>Get your key on <a href="https://ebird.org/api/keygen" target="_blank" rel="noopener">eBird's key page</a> (sign in first).</li>
-            <li>Paste it here. It is kept on this device and sent only to eBird.</li>
+            <li>Paste it here. It is kept on this device and sent only to eBird. Don't give it to anyone else.</li>
           </ol>
+          <p class="small muted">For personal, non-commercial use, under
+            <a href="https://www.birds.cornell.edu/home/ebird-api-terms-of-use/" target="_blank" rel="noopener">eBird's terms</a>.</p>
           <label class="field" for="key">Your eBird key</label>
           <input type="password" id="key" autocomplete="off">
           <button type="button" class="btn block" id="keySave">Save key and get hotspots</button>
           <button type="button" class="btn ghost block" id="keyForget" hidden>Forget my key</button>
         </details>
         <p id="keyInfo" class="small muted" role="status"></p>
+        <p id="credit" class="small muted" hidden>Hotspot data from <a href="https://ebird.org" target="_blank" rel="noopener">eBird.org</a>.</p>
       </section>
 
       <section class="panel">
@@ -88,7 +91,7 @@
         </div>
       </section>
     </div>
-    <p class="small muted">Not connected to BirdLasser or eBird. v0.0.4</p>
+    <p class="small muted">Free to use. Not connected to or endorsed by BirdLasser, eBird or the Cornell Lab. v0.0.5</p>
   </main>
   <script src="js/convert.js"></script>
   <script src="js/app.js"></script>
