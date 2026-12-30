@@ -5,10 +5,9 @@
 // The eBird key is the secret EBIRD_API_KEY: it stays on the server and is never sent back or logged.
 // eBird's terms forbid publishing its data, so only a few names near each point are returned, never the
 // list, and lookups per day are limited. Positions are not saved or logged.
-// Place names come from OpenStreetMap's Nominatim. Its rules (https://operations.osmfoundation.org/policies/nominatim/):
-// at most 1 request a second for the whole app, a name of our own, credit in the app, moderate use, no copying of
-// areas. nameSlot() keeps to the first across all users. The secret NAME_SEARCH_URL switches to another service,
-// or to none with "off", without changing the app.
+// Road and place names come from Geoapify, with the secret GEOAPIFY_API_KEY. Its free plan: 3000 lookups a day and
+// 5 a second, with "Powered by Geoapify" and OpenStreetMap credited in the app. Over the limit it may charge or
+// stop, so NAMES_ALL stays well below. (OpenStreetMap's own Nominatim answers 403 to Supabase's servers.)
 // Needs supabase/1-hotspot-tables.sql. "Verify JWT" must be off: users don't sign in.
 
 const ORIGINS = ['https://gavinski101.github.io', 'null']; // 'null' = index.html opened from a folder
@@ -22,9 +21,10 @@ const MAX_ALL = 20000;     // stops a day, everyone together
 const DAY = 864e5;
 const AGENT = 'BirdListBridge/0.1';
 const NAMES_AT_ONCE = 10;
-const NAMES_PER_USER = 60; // a day
-const NAMES_ALL = 500;     // a day, everyone together
-const SLOT_MS = 1500;      // one place name request per slot, for the whole app
+const NAMES_PER_USER = 100; // a day
+const NAMES_ALL = 2000;     // a day, everyone together
+const NAME_GAP_MS = 250;    // between two lookups of one user
+const NAME_NEAR_M = 150;    // a road or place further away than this is not where the birds were
 
 let memory = null; // { at, list: [[name, lat, lon, state]] }, kept while this instance runs
 
@@ -83,37 +83,30 @@ function nearest(list, [lat, lon]) {
 
 const allow = (key, n, max) => db('rpc/hotspot_allow', { p_who: key, p_points: n, p_max_who: max, p_max_all: MAX_ALL });
 
-// Books the next free time slot and waits for it. The database hands each slot out once.
-async function nameSlot() {
-  const first = Math.floor(Date.now() / SLOT_MS) + 1;
-  for (let slot = first; slot < first + 10; slot++) {
-    if (await allow(`slot ${slot}`, 1, 1) !== true) continue;
-    await new Promise((done) => setTimeout(done, Math.max(0, slot * SLOT_MS - Date.now())));
-    return true;
-  }
-  return false;
-}
-
-// The farm or village and the road at each point; '' when the map has none (wards and municipalities don't count).
+// The hamlet or village and the road at each point; '' when the map has none (wards and municipalities don't count).
 async function placeNames(points) {
-  const base = env('NAME_SEARCH_URL') || 'https://nominatim.openstreetmap.org/reverse';
+  const key = env('GEOAPIFY_API_KEY').trim();
   const names = points.map(() => null); // null = not looked up
-  if (base === 'off') return names;
+  if (!key) { console.warn('place names: no GEOAPIFY_API_KEY'); return names; }
   for (let i = 0; i < points.length; i++) {
     const [lat, lon] = points[i];
     if (lat < -35 || lat > -22 || lon < 16 || lon > 33) continue; // South Africa only
-    if (await allow('names', 1, NAMES_ALL) !== true || !await nameSlot()) break;
+    if (await allow('names', 1, NAMES_ALL) !== true) { console.warn('place names: our daily limit reached'); break; }
+    if (i) await new Promise((done) => setTimeout(done, NAME_GAP_MS));
     try {
-      const url = `${base}?format=jsonv2&zoom=17&accept-language=en&lat=${lat.toFixed(3)}&lon=${lon.toFixed(3)}`;
+      // type=street: without it the nearest shop or house is returned, sometimes hundreds of metres away
+      const url = `https://api.geoapify.com/v1/geocode/reverse?type=street&format=json&lang=en&lat=${lat.toFixed(3)}&lon=${lon.toFixed(3)}&apiKey=${key}`;
       const res = await fetch(url, { headers: { 'user-agent': AGENT }, signal: AbortSignal.timeout(8000) });
-      if (!res.ok) throw new Error(`place names ${res.status}`);
-      const a = (await res.json()).address || {};
-      const place = [a.isolated_dwelling, a.farm, a.hamlet, a.locality, a.village, a.neighbourhood, a.suburb, a.town]
-        .find((x) => x && !/\bward \d+|municipality/i.test(x));
-      const tidy = (x) => String(x || '').replace(/;/g, '/').slice(0, 80); // "N9;N12" -> "N9/N12"
-      names[i] = { place: tidy(place), road: tidy(a.road) };
+      if (!res.ok) throw new Error(`answer ${res.status}`);
+      const [a] = (await res.json()).results || [];
+      const near = a && (a.distance || 0) <= NAME_NEAR_M ? a : {};
+      const place = [near.hamlet, near.village, near.suburb].find((x) => x && !/\bward \d+|municipality/i.test(x));
+      // On a shared road, street is only the first number ("N9") and name has them all ("N9;N12").
+      const road = near.street && String(near.name || '').startsWith(near.street) ? near.name : near.street;
+      const tidy = (x) => String(x || '').replace(/;/g, '/').slice(0, 80);
+      names[i] = { place: tidy(place), road: tidy(road) };
     } catch (e) {
-      console.warn(e.message);
+      console.warn('place names:', String(e.message).replaceAll(key, '***'));
       break; // refused or slow: leave the service alone
     }
   }

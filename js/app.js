@@ -286,7 +286,7 @@ async function getNames() {
   need.forEach((k) => asking.add(k));
   $('hotspotInfo').textContent = 'Looking up road and place names…';
   try {
-    for (let i = 0; i < need.length; i += 5) { // the map allows about one a second, so show them as they come
+    for (let i = 0; i < need.length; i += 5) { // a few at a time, so they show as they come
       const part = need.slice(i, i + 5);
       const res = await fetch(HOTSPOT_URL, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ names: part.map((k) => k.split(',').map(Number)) }) });
       if (!res.ok) break;
