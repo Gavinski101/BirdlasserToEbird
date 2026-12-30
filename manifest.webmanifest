@@ -1,7 +1,7 @@
 {
   "id": "./",
-  "name": "Bird List Bridge (test)",
-  "short_name": "Bird List Bridge",
+  "name": "BirdlasserToEbird (test)",
+  "short_name": "BirdlasserToEbird",
   "description": "Turn a BirdLasser export into an eBird import file, on your own device.",
   "start_url": "./",
   "scope": "./",
