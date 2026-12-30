@@ -52,12 +52,12 @@ const g = group(make(
 assert.deepEqual(g.map((x) => [x.kind, x.records.length]), [['stop', 2], ['drive', 2], ['drive', 1], ['drive', 1], ['stop', 4], ['drive', 1]]);
 
 // Names: own place first, then a hotspot within 1.5 km; further away is only offered.
-const hs = [['Near', -34.005, 22], ['Far', -34.03, 22], ['Gone', -35, 22]];
-let s = suggest(g[0], [], hs);
+const hs = [{ name: 'Near', km: 0.5 }, { name: 'Far', km: 3 }];
+const s = suggest(g[0], [], hs);
 assert.deepEqual([s.name, s.nearby.map((x) => x.name)], ['Near', ['Near', 'Far']]);
 assert.equal(suggest(g[0], [['Mine', -34.001, 22]], hs).name, 'Mine');
 assert.equal(suggest(g[0], [], hs.slice(1)).name, '');
-assert.deepEqual(suggest(g[1], [], [['Road', -34.07, 22]]), { name: '', nearby: [] });
+assert.deepEqual(suggest(g[1], [], hs), { name: '', nearby: [] });
 
 assert.throws(() => readBirdLasser('a,b\n1,2\n'), /Missing columns/);
 assert.throws(() => readBirdLasser(''), /empty/);

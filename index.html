@@ -18,7 +18,7 @@
   <main>
     <section class="panel">
       <h2>1. Your BirdLasser list</h2>
-      <p class="muted">Test version. Your bird list stays on this device.</p>
+      <p class="muted">Test version. Your bird list stays on this device. Only the rough position of each stop is sent, to look up nearby eBird hotspots; it isn't saved.</p>
       <input type="file" id="file">
       <label class="btn" for="file">Choose BirdLasser file</label>
       <button class="btn ghost block" id="install" hidden>Install the app (to share lists to it)</button>
@@ -45,24 +45,6 @@
         <label class="field" for="observers">How many people were birding?</label>
         <input type="number" id="observers" min="1" max="100" step="1" inputmode="numeric" placeholder="For example 1">
         <label class="row"><input type="checkbox" id="complete"> <span>I listed every species I could identify</span></label>
-        <p class="small" id="hotspotHelp" hidden>For an eBird hotspot, copy its name exactly from
-          <a id="hotspots" target="_blank" rel="noopener">eBird's hotspot list</a>, or let the page find them:</p>
-        <details id="hotspotSetup">
-          <summary>Find hotspots automatically</summary>
-          <p class="small">eBird only gives its hotspots to people with their own free key. You do this once:</p>
-          <ol class="small">
-            <li>Get your key on <a href="https://ebird.org/api/keygen" target="_blank" rel="noopener">eBird's key page</a> (sign in first).</li>
-            <li>Paste it here. It is kept on this device and sent only to eBird. Don't give it to anyone else.</li>
-          </ol>
-          <p class="small muted">For personal, non-commercial use, under
-            <a href="https://www.birds.cornell.edu/home/ebird-api-terms-of-use/" target="_blank" rel="noopener">eBird's terms</a>.</p>
-          <label class="field" for="key">Your eBird key</label>
-          <input type="password" id="key" autocomplete="off">
-          <button type="button" class="btn block" id="keySave">Save key and get hotspots</button>
-          <button type="button" class="btn ghost block" id="keyForget" hidden>Forget my key</button>
-        </details>
-        <p id="keyInfo" class="small muted" role="status"></p>
-        <p id="credit" class="small muted" hidden>Hotspot data from <a href="https://ebird.org" target="_blank" rel="noopener">eBird.org</a>.</p>
       </section>
 
       <section class="panel">
@@ -70,6 +52,10 @@
         <p id="groupInfo"></p>
         <p class="small muted">Name each stop. Join or split groups if the guess is wrong, and untick birds you don't want
           in eBird. "Heard" is only shown here, never sent to eBird.</p>
+        <p id="hotspotInfo" class="small" role="status"></p>
+        <button type="button" class="btn ghost small-btn" id="hotspotRetry" hidden>Try again</button>
+        <p class="small muted" id="hotspotHelp" hidden>The nearest hotspot isn't always the right one, so check the names. To find another,
+          copy its exact name from <a id="hotspots" target="_blank" rel="noopener">eBird's hotspot list</a>.</p>
       </section>
       <div id="groups"></div>
 
@@ -91,9 +77,10 @@
         </div>
       </section>
     </div>
-    <p class="small muted">Free to use. Not connected to or endorsed by BirdLasser, eBird or the Cornell Lab. v0.0.7</p>
+    <p class="small muted">Free to use. Not connected to or endorsed by BirdLasser, eBird or the Cornell Lab. v0.0.8</p>
   </main>
   <script src="js/convert.js"></script>
+  <script src="js/config.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>

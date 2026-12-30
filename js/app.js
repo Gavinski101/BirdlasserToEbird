@@ -1,9 +1,7 @@
 const $ = (id) => document.getElementById(id);
 const PREFS = 'bird-list-bridge-v1'; // province and number of people, remembered on this device
-const KEY = 'bird-list-bridge-key'; // the user's own eBird key: kept on this device, sent only to eBird
 const PLACES = 'bird-list-bridge-places'; // names typed before: [[name, lat, lon]]
-const HOTSPOTS = 'bird-list-bridge-hotspots'; // { 'ZA-WC': { at, list: [[name, lat, lon]] } }
-const HOTSPOT_DAYS = 30; // fetched again after this, since new hotspots get added
+const found = new Map(); // hotspots near a position: 'lat,lon' -> [{ name, km, state }]
 let groups = []; // [{ kind, records, place, typed, open, splitting }], each becomes one eBird checklist
 
 function el(tag, props = {}, ...kids) {
@@ -38,6 +36,7 @@ async function load(buffer, name, type, how) {
     groups = Convert.group(records);
     for (const g of groups) g.open = groups.length <= 2;
     suggestPlaces();
+    getHotspots();
     const species = new Set(records.map((r) => r.ebird)).size;
     $('fileInfo').append(el('div', { className: 'big', textContent: `${species} species, ${records.length} records` }));
     if (unidentified) $('fileInfo').append(el('div', { textContent: `${unidentified} "Unidentified" left out.` }));
@@ -62,12 +61,14 @@ function button(text, onClick) {
   return b;
 }
 
+// Rounded to about 100 m: enough to find a hotspot.
+const spot = (g) => { const c = Convert.centre(g.records); return `${c.lat.toFixed(3)},${c.lon.toFixed(3)}`; };
+
 // Fills in names, but never over one the user typed or picked.
 function suggestPlaces() {
-  const hot = stored(HOTSPOTS, {})[`ZA-${$('state').value}`];
   const places = stored(PLACES, []);
   for (const g of groups) {
-    const s = Convert.suggest(g, places, hot ? hot.list : []);
+    const s = Convert.suggest(g, places, found.get(spot(g)) || []);
     g.nearby = s.nearby;
     if (!g.typed) g.place = s.name || enRoute(g);
   }
@@ -80,6 +81,7 @@ function joinAbove(n) {
   groups.splice(n - 1, 2, { kind: 'stop', records: [...a.records, ...b.records], place: typed ? typed.place : '', typed: !!typed, open: a.open || b.open });
   suggestPlaces();
   drawGroups();
+  getHotspots();
 }
 
 function splitAt(n, i) {
@@ -88,6 +90,7 @@ function splitAt(n, i) {
   groups.splice(n, 1, { ...g, records: g.records.slice(0, i), open: true, splitting: false }, rest);
   suggestPlaces();
   drawGroups();
+  getHotspots();
 }
 
 function drawGroups() {
@@ -117,11 +120,9 @@ function drawGroups() {
     if (g.records.length > 1) tools.append(button(g.splitting ? 'Stop splitting' : 'Split', () => { g.splitting = !g.splitting; g.open = true; drawGroups(); }));
     const fromEbird = (g.nearby || []).some((x) => x.hotspot);
     const credit = el('p', { className: 'small muted credit', hidden: !fromEbird }, 'Hotspots from ', el('a', { href: 'https://ebird.org', target: '_blank', rel: 'noopener', textContent: 'eBird.org' }));
-    const setup = button('Find hotspots automatically', () => { $('hotspotSetup').open = true; $('hotspotSetup').scrollIntoView({ behavior: 'smooth' }); $('key').focus({ preventScroll: true }); });
-    setup.hidden = g.kind !== 'stop' || !!g.place || !!stored(KEY, '');
     const panel = el('section', { className: 'panel group' },
       el('h2', { textContent: `${g.kind === 'drive' ? 'On the way' : 'Stop'} ${g.records[0].time.slice(0, 5)}` }),
-      el('label', { className: 'field', htmlFor: `place${n}`, textContent: 'Place' }), place, setup, picks, credit,
+      el('label', { className: 'field', htmlFor: `place${n}`, textContent: 'Place' }), place, picks, credit,
       el('a', { className: 'small', href: `https://www.google.com/maps?q=${mid.lat},${mid.lon}`, target: '_blank', rel: 'noopener', textContent: 'Where was this? (opens Google Maps)' }),
       g.info, list, tools);
     return newDay ? [el('h2', { className: 'day', textContent: dayName(date) }), panel] : [panel];
@@ -175,7 +176,7 @@ function download() {
 
 // Names that are not hotspots become the user's own eBird locations; the same name again lands there.
 function rememberPlaces(used) {
-  const hot = new Set(Object.values(stored(HOTSPOTS, {})).flatMap((x) => x.list.map((h) => h[0])));
+  const hot = new Set([...found.values()].flat().map((h) => h.name));
   const places = new Map(stored(PLACES, []).map((p) => [p[0], p]));
   for (const g of used) {
     const name = g.place.trim();
@@ -186,29 +187,36 @@ function rememberPlaces(used) {
   store(PLACES, [...places.values()]);
 }
 
-// Asks eBird for the whole province, so eBird is never told where the user was birding.
-async function getHotspots(force) {
-  const key = stored(KEY, ''), region = `ZA-${$('state').value}`;
-  $('keyForget').hidden = !key;
-  const have = stored(HOTSPOTS, {})[region];
-  const say = (t) => { $('keyInfo').textContent = t; };
-  $('credit').hidden = !have;
-  if (!key) $('hotspotSetup').open = true; // stays out of the way once a key is saved
-  if (!key || !$('state').value) { say(key ? 'Choose the province to load its hotspots.' : 'Hotspot names are off until you save your eBird key above.'); return; }
-  if (have && !force && Date.now() - have.at < HOTSPOT_DAYS * 864e5) { say(`${have.list.length} hotspots ready.`); return; }
-  say('Getting the hotspots from eBird…');
+// Asks the lookup server for hotspots near the stops. Only rounded positions are sent, no birds or dates.
+async function getHotspots() {
+  const need = [...new Set(groups.filter(Convert.oneSpot).map(spot))].filter((k) => !found.has(k));
+  const say = (t) => { $('hotspotInfo').textContent = t; $('hotspotRetry').hidden = true; };
+  if (!need.length) return;
+  say('Looking up eBird hotspots…');
   try {
-    const res = await fetch(`https://api.ebird.org/v2/ref/hotspot/${region}?fmt=json`, { headers: { 'x-ebirdapitoken': key } });
-    if (res.status === 401 || res.status === 403) { say("eBird didn't accept this key. Check that you copied all of it."); return; }
-    if (!res.ok) throw new Error(res.status);
-    const list = (await res.json()).map((h) => [h.locName, h.lat, h.lng]);
-    store(HOTSPOTS, { ...stored(HOTSPOTS, {}), [region]: { at: Date.now(), list } });
-    $('credit').hidden = false;
-    say(`${list.length} hotspots ready.`);
-    if (region === `ZA-${$('state').value}` && groups.length) { suggestPlaces(); drawGroups(); }
-  } catch {
-    say(have ? `Couldn't reach eBird; using the ${have.list.length} hotspots saved earlier.` : "Couldn't reach eBird. Try again when you're online.");
+    for (let i = 0; i < need.length; i += 60) {
+      const part = need.slice(i, i + 60);
+      const res = await fetch(HOTSPOT_URL, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ points: part.map((k) => k.split(',').map(Number)) }) });
+      if (!res.ok) throw new Error(res.status);
+      const { stops } = await res.json();
+      part.forEach((k, n) => found.set(k, stops[n] || []));
+    }
+    say('');
+  } catch (e) {
+    say(e.message === '429' ? 'Too many hotspot lookups today. Type the names yourself, or try again tomorrow.'
+      : "Couldn't look up the hotspots. Type the names yourself, or try again when you're online.");
+    $('hotspotRetry').hidden = false;
   }
+  if (!$('state').value) { // the province with the most stops near a hotspot; the user can change it
+    const count = {};
+    for (const g of groups) { const h = (found.get(spot(g)) || [])[0]; if (h && h.state) count[h.state] = (count[h.state] || 0) + 1; }
+    const [best] = Object.entries(count).sort((a, b) => b[1] - a[1]);
+    if (best) { $('state').value = best[0]; savePrefs(); }
+  }
+  const editing = document.activeElement?.id; // don't throw the user out of a name being typed
+  suggestPlaces();
+  drawGroups();
+  if (editing?.startsWith('place')) $(editing)?.focus();
 }
 
 function savePrefs() {
@@ -221,22 +229,8 @@ $('file').addEventListener('change', async (e) => {
   e.target.value = ''; // so the same file can be chosen again after a change
 });
 for (const id of ['state', 'observers', 'complete']) $(id).addEventListener('input', () => { savePrefs(); refresh(); });
-$('state').addEventListener('change', () => { if (groups.length) { suggestPlaces(); drawGroups(); } getHotspots(); });
 $('download').addEventListener('click', download);
-$('keySave').addEventListener('click', () => {
-  const key = $('key').value.trim();
-  if (!key) { $('keyInfo').textContent = 'Paste your eBird key in the box first.'; return; }
-  store(KEY, key);
-  $('key').value = '';
-  $('hotspotSetup').open = false;
-  getHotspots(true);
-});
-$('keyForget').addEventListener('click', () => {
-  localStorage.removeItem(KEY);
-  localStorage.removeItem(HOTSPOTS);
-  if (groups.length) { suggestPlaces(); drawGroups(); }
-  getHotspots();
-});
+$('hotspotRetry').addEventListener('click', getHotspots);
 
 try {
   const p = JSON.parse(localStorage.getItem(PREFS)) || {};
@@ -244,7 +238,8 @@ try {
   $('observers').value = p.observers || '';
 } catch { /* first visit */ }
 
-getHotspots();
+// Versions 0.0.4 to 0.0.7 kept the user's eBird key and the hotspot list here.
+try { localStorage.removeItem('bird-list-bridge-key'); localStorage.removeItem('bird-list-bridge-hotspots'); } catch { /* private mode */ }
 
 let installEvent = null;
 window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvent = e; $('install').hidden = false; });

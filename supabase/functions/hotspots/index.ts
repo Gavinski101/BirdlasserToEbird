@@ -1,0 +1,105 @@
+// Bird List Bridge: names of the eBird hotspots near each stop of a bird list.
+// POST { "points": [[lat, lon], ...] } -> { "stops": [[{ name, km, state }, ...], ...] }, nearest first.
+//
+// The eBird key is the secret EBIRD_API_KEY: it stays on the server and is never sent back or logged.
+// eBird's terms forbid publishing its data, so only a few names near each point are returned, never the
+// list, and lookups per day are limited. Positions are not saved or logged.
+// Needs supabase/1-hotspot-tables.sql. "Verify JWT" must be off: users don't sign in.
+
+const ORIGINS = ['https://gavinski101.github.io', 'null']; // 'null' = index.html opened from a folder
+const REGION = 'ZA';
+const REFRESH_DAYS = 7;
+const NEAR_KM = 4;
+const PER_POINT = 4;
+const MAX_POINTS = 60;     // stops in one request
+const MAX_PER_USER = 600;  // stops a day
+const MAX_ALL = 20000;     // stops a day, everyone together
+const DAY = 864e5;
+
+let memory = null; // { at, list: [[name, lat, lon, state]] }, kept while this instance runs
+
+const env = (k) => Deno.env.get(k) || '';
+
+function serverKey() {
+  try { return JSON.parse(env('SUPABASE_SECRET_KEYS')).default || env('SUPABASE_SERVICE_ROLE_KEY'); } catch { return env('SUPABASE_SERVICE_ROLE_KEY'); }
+}
+
+async function db(path, body, extra = {}) {
+  const key = serverKey();
+  const headers = { apikey: key, 'content-type': 'application/json', ...extra };
+  if (!key.startsWith('sb_')) headers.authorization = `Bearer ${key}`; // the older kind of key needs both
+  const res = await fetch(`${env('SUPABASE_URL')}/rest/v1/${path}`, { method: body ? 'POST' : 'GET', headers, body: body && JSON.stringify(body) });
+  if (!res.ok) throw new Error(`database ${res.status}`);
+  const text = await res.text();
+  return text ? JSON.parse(text) : null;
+}
+
+const fresh = (x) => x && Date.now() - x.at < REFRESH_DAYS * DAY;
+
+async function hotspots() {
+  if (fresh(memory)) return memory.list;
+  const [row] = await db(`hotspot_cache?region=eq.${REGION}&select=fetched_at,list`);
+  if (row) memory = { at: Date.parse(row.fetched_at), list: row.list };
+  if (fresh(memory)) return memory.list;
+  try {
+    const res = await fetch(`https://api.ebird.org/v2/ref/hotspot/${REGION}?fmt=json`, { headers: { 'x-ebirdapitoken': env('EBIRD_API_KEY') } });
+    if (!res.ok) throw new Error(`eBird ${res.status}`);
+    const list = (await res.json()).map((h) => [h.locName, h.lat, h.lng, String(h.subnational1Code || '').split('-')[1] || '']);
+    if (!list.length) throw new Error('eBird sent an empty list');
+    memory = { at: Date.now(), list };
+    await db('hotspot_cache', { region: REGION, fetched_at: new Date().toISOString(), list }, { prefer: 'resolution=merge-duplicates,return=minimal' });
+  } catch (e) {
+    if (!memory) throw e;
+    console.warn('refresh failed, using the older list:', e.message);
+    memory = { ...memory, at: Date.now() - (REFRESH_DAYS - 1 / 24) * DAY }; // try again in an hour
+  }
+  return memory.list;
+}
+
+function km(lat1, lon1, lat2, lon2) {
+  const rad = Math.PI / 180;
+  const h = Math.sin((lat2 - lat1) * rad / 2) ** 2
+    + Math.cos(lat1 * rad) * Math.cos(lat2 * rad) * Math.sin((lon2 - lon1) * rad / 2) ** 2;
+  return 2 * 6371 * Math.asin(Math.sqrt(h));
+}
+
+function nearest(list, [lat, lon]) {
+  return list.filter((h) => Math.abs(h[1] - lat) < 0.05 && Math.abs(h[2] - lon) < 0.06)
+    .map((h) => ({ name: h[0], km: Math.round(km(lat, lon, h[1], h[2]) * 100) / 100, state: h[3] }))
+    .filter((h) => h.km <= NEAR_KM).sort((a, b) => a.km - b.km).slice(0, PER_POINT);
+}
+
+// The caller's address is only used scrambled together with the date and a secret.
+async function who(req) {
+  const ip = (req.headers.get('x-forwarded-for') || '').split(',')[0].trim();
+  const text = `${ip}|${new Date().toISOString().slice(0, 10)}|${serverKey()}`;
+  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return [...new Uint8Array(hash)].slice(0, 12).map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+Deno.serve(async (req) => {
+  const origin = req.headers.get('origin') || '';
+  const headers = { 'content-type': 'application/json', 'cache-control': 'no-store', vary: 'Origin' };
+  if (ORIGINS.includes(origin)) headers['access-control-allow-origin'] = origin;
+  const answer = (status, body) => new Response(JSON.stringify(body), { status, headers });
+
+  if (req.method === 'OPTIONS') {
+    return new Response(null, { status: 204, headers: { ...headers, 'access-control-allow-methods': 'POST', 'access-control-allow-headers': 'content-type', 'access-control-max-age': '86400' } });
+  }
+  if (!ORIGINS.includes(origin)) return answer(403, { error: 'not allowed' });
+  if (req.method !== 'POST') return answer(405, { error: 'POST only' });
+  let points;
+  try { points = JSON.parse((await req.text()).slice(0, 5000)).points; } catch { return answer(400, { error: 'bad request' }); }
+  const ok = (p) => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite) && Math.abs(p[0]) <= 90 && Math.abs(p[1]) <= 180;
+  if (!Array.isArray(points) || !points.length || points.length > MAX_POINTS || !points.every(ok)) return answer(400, { error: 'bad request' });
+
+  try {
+    const allowed = await db('rpc/hotspot_allow', { p_who: await who(req), p_points: points.length, p_max_who: MAX_PER_USER, p_max_all: MAX_ALL });
+    if (allowed !== true) return answer(429, { error: 'too many lookups today' });
+    const list = await hotspots();
+    return answer(200, { stops: points.map((p) => nearest(list, p)) });
+  } catch (e) {
+    console.error(e.message);
+    return answer(503, { error: 'lookup not available' });
+  }
+});
