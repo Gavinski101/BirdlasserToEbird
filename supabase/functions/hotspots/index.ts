@@ -1,6 +1,6 @@
 // Bird List Bridge: names of the eBird hotspots near each stop of a bird list.
 // POST { "points": [[lat, lon], ...] } -> { "stops": [[{ name, km, state }, ...], ...] }, nearest first.
-// POST { "names": [[lat, lon], ...] } -> { "names": ["Mistkraal", "", null, ...] }, for stops without a hotspot nearby.
+// POST { "names": [[lat, lon], ...] } -> { "names": [{ place: "Mistkraal", road: "R328" }, null, ...] }, for groups without a hotspot.
 //
 // The eBird key is the secret EBIRD_API_KEY: it stays on the server and is never sent back or logged.
 // eBird's terms forbid publishing its data, so only a few names near each point are returned, never the
@@ -22,7 +22,7 @@ const MAX_ALL = 20000;     // stops a day, everyone together
 const DAY = 864e5;
 const AGENT = 'BirdListBridge/0.1';
 const NAMES_AT_ONCE = 10;
-const NAMES_PER_USER = 40; // a day
+const NAMES_PER_USER = 60; // a day
 const NAMES_ALL = 500;     // a day, everyone together
 const SLOT_MS = 1500;      // one place name request per slot, for the whole app
 
@@ -94,10 +94,10 @@ async function nameSlot() {
   return false;
 }
 
-// The farm, village or road at each point; '' when the map only knows a ward or municipality, null when not asked.
+// The farm or village and the road at each point; '' when the map has none (wards and municipalities don't count).
 async function placeNames(points) {
   const base = env('NAME_SEARCH_URL') || 'https://nominatim.openstreetmap.org/reverse';
-  const names = points.map(() => null); // null = not looked up, '' = the map has no name
+  const names = points.map(() => null); // null = not looked up
   if (base === 'off') return names;
   for (let i = 0; i < points.length; i++) {
     const [lat, lon] = points[i];
@@ -108,9 +108,10 @@ async function placeNames(points) {
       const res = await fetch(url, { headers: { 'user-agent': AGENT }, signal: AbortSignal.timeout(8000) });
       if (!res.ok) throw new Error(`place names ${res.status}`);
       const a = (await res.json()).address || {};
-      const name = [a.isolated_dwelling, a.farm, a.hamlet, a.locality, a.village, a.neighbourhood, a.suburb, a.town, a.road]
+      const place = [a.isolated_dwelling, a.farm, a.hamlet, a.locality, a.village, a.neighbourhood, a.suburb, a.town]
         .find((x) => x && !/\bward \d+|municipality/i.test(x));
-      names[i] = name ? String(name).slice(0, 80) : '';
+      const tidy = (x) => String(x || '').replace(/;/g, '/').slice(0, 80); // "N9;N12" -> "N9/N12"
+      names[i] = { place: tidy(place), road: tidy(a.road) };
     } catch (e) {
       console.warn(e.message);
       break; // refused or slow: leave the service alone

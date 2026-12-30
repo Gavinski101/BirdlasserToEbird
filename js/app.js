@@ -2,7 +2,8 @@ const $ = (id) => document.getElementById(id);
 const PREFS = 'bird-list-bridge-v1'; // province and number of people, remembered on this device
 const PLACES = 'bird-list-bridge-places'; // names typed before: [[name, lat, lon]]
 const found = new Map(); // hotspots near a position: 'lat,lon' -> [{ name, km, state }]
-const NAMES = 'bird-list-bridge-names'; // map names already looked up: { 'lat,lon': name }, '' = the map has none
+const NAMES = 'bird-list-bridge-names'; // map names already looked up: { 'lat,lon': { place, road } }, '' = the map has none
+const asking = new Set(); // positions whose map name is being looked up now
 let tidied = false; // groups at the same hotspot are joined once per file, not again after the user splits them
 let groups = []; // [{ kind, records, place, guess, typed, edit, checked, open, splitting, hint, joined }], each becomes one eBird checklist
 
@@ -55,7 +56,22 @@ const birdCount = (g) => {
   const n = g.records.filter((r) => r.include).length;
   return `${n} ${n === 1 ? 'bird' : 'birds'}`;
 };
-const enRoute = (g) => (g.kind === 'drive' ? `En route ${g.records[0].time.slice(0, 5)}` : '');
+
+// The position eBird gets for this group, rounded.
+function pin(g) {
+  const l = Convert.checklist(g.records, false, g.kind) || Convert.centre(g.records);
+  return `${l.lat.toFixed(3)},${l.lon.toFixed(3)}`;
+}
+
+// For groups without a hotspot or a name of their own. The position is part of the name because eBird puts
+// places with the same name on one pin, and one road can be used in many places.
+function mapName(g) {
+  const at = ` (${pin(g).replace(',', ' ')})`;
+  const { place, road } = stored(NAMES, {})[pin(g)] || {};
+  if (g.kind === 'drive') return (road || 'Roadside') + at;
+  if (place || road) return (place ? `Near ${place}` : road) + at;
+  return `Stop ${shortDay(g.records[0].date)} ${g.records[0].time.slice(0, 5)}`;
+}
 const shortDay = (date) => new Date(`${date.replace(/\//g, '-')}T12:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
 const dayName = (date) => new Date(`${date.replace(/\//g, '-')}T12:00`).toLocaleDateString('en-ZA', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 
@@ -75,9 +91,9 @@ function suggestPlaces() {
     const s = Convert.suggest(g, places, found.get(spot(g)) || []);
     g.nearby = s.nearby;
     if (g.typed) continue;
-    const near = stored(NAMES, {})[spot(g)];
     g.guess = !s.sure && g.kind === 'stop';
-    g.place = s.name || enRoute(g) || (near ? `Near ${near}` : `Stop ${shortDay(g.records[0].date)} ${g.records[0].time.slice(0, 5)}`);
+    g.fromMap = !s.name;
+    g.place = s.name || mapName(g);
   }
 }
 
@@ -212,7 +228,7 @@ function rememberPlaces(used) {
   const places = new Map(stored(PLACES, []).map((p) => [p[0], p]));
   for (const g of used) {
     const name = g.place.trim();
-    if (!g.typed || hot.has(name) || places.has(name) || /^En route/i.test(name)) continue;
+    if (!g.typed || hot.has(name) || places.has(name)) continue;
     const c = Convert.centre(g.records);
     places.set(name, [name, c.lat, c.lon]);
   }
@@ -262,18 +278,27 @@ function redraw() {
   if (editing?.startsWith('place')) $(editing)?.focus();
 }
 
-// Map names for stops that have no hotspot or name of their own. Kept on this device, so each is asked once.
+// Map names for groups that have no hotspot or name of their own. Kept on this device, so each is asked once.
 async function getNames() {
   const known = stored(NAMES, {});
-  const need = [...new Set(groups.filter((g) => g.guess && !g.typed && g.place.startsWith('Stop ') && found.has(spot(g))).map(spot))].filter((k) => !(k in known)).slice(0, 10);
+  const need = [...new Set(groups.filter((g) => g.fromMap && !g.typed && found.has(spot(g))).map(pin))].filter((k) => typeof known[k] !== 'object' && !asking.has(k));
   if (!need.length) return;
+  need.forEach((k) => asking.add(k));
+  $('hotspotInfo').textContent = 'Looking up road and place names…';
   try {
-    const res = await fetch(HOTSPOT_URL, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ names: need.map((k) => k.split(',').map(Number)) }) });
-    if (!res.ok) return; // the "Stop ..." names stay
-    const { names } = await res.json();
-    store(NAMES, { ...stored(NAMES, {}), ...Object.fromEntries(need.map((k, i) => [k, names[i]]).filter((x) => typeof x[1] === 'string')) });
-    redraw();
-  } catch { /* offline: the "Stop ..." names stay */ }
+    for (let i = 0; i < need.length; i += 5) { // the map allows about one a second, so show them as they come
+      const part = need.slice(i, i + 5);
+      const res = await fetch(HOTSPOT_URL, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ names: part.map((k) => k.split(',').map(Number)) }) });
+      if (!res.ok) break;
+      const { names } = await res.json();
+      const got = part.map((k, n) => [k, names[n]]).filter((x) => x[1] && typeof x[1] === 'object');
+      store(NAMES, { ...stored(NAMES, {}), ...Object.fromEntries(got) });
+      redraw();
+      if (got.length < part.length) break; // the map service is busy or refuses
+    }
+  } catch { /* offline: the plain names stay */ }
+  need.forEach((k) => asking.delete(k));
+  if (!asking.size) $('hotspotInfo').textContent = '';
 }
 
 function savePrefs() {
