@@ -1,0 +1,5 @@
+# Local working notes, not published
+CLAUDE.md
+_feedback/
+# Bird lists hold places and dates, never publish
+*.csv

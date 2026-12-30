@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Bird List Bridge (test)</title>
+  <meta name="description" content="Turn a BirdLasser export into an eBird import file, on your own device.">
+  <meta name="theme-color" content="#f4f1ea">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Bird List Bridge">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="top"><div class="top-title">Bird List Bridge</div></header>
+  <main>
+    <section class="panel">
+      <h2>1. Your BirdLasser list</h2>
+      <p class="muted">Test version. Your list stays on this device; nothing is sent anywhere.</p>
+      <input type="file" id="file">
+      <label class="btn" for="file">Choose BirdLasser file</label>
+      <button class="btn ghost block" id="install" hidden>Install the app (to share lists to it)</button>
+      <div id="fileInfo" class="small" role="status"></div>
+      <div id="error" class="warn" role="alert" hidden></div>
+    </section>
+
+    <div id="work" hidden>
+      <section class="panel">
+        <h2>2. About the outing</h2>
+        <label class="field" for="state">Province</label>
+        <select id="state">
+          <option value="">Choose…</option>
+          <option value="EC">Eastern Cape</option>
+          <option value="FS">Free State</option>
+          <option value="GT">Gauteng</option>
+          <option value="NL">KwaZulu-Natal</option>
+          <option value="LP">Limpopo</option>
+          <option value="MP">Mpumalanga</option>
+          <option value="NW">North West</option>
+          <option value="NC">Northern Cape</option>
+          <option value="WC">Western Cape</option>
+        </select>
+        <label class="field" for="observers">How many people were birding?</label>
+        <input type="number" id="observers" min="1" max="100" step="1" inputmode="numeric" placeholder="For example 1">
+        <label class="row"><input type="checkbox" id="complete"> <span>I listed every species I could identify</span></label>
+        <p class="small" id="hotspotHelp" hidden>For an eBird hotspot, copy its name exactly from
+          <a id="hotspots" target="_blank" rel="noopener">eBird's hotspot list</a>.</p>
+      </section>
+
+      <div id="days"></div>
+
+      <section class="panel">
+        <h2>3. Get the eBird file</h2>
+        <div id="todo" class="muted"></div>
+        <button class="btn block" id="download">Download eBird file</button>
+        <div id="after" hidden>
+          <p id="saved"></p>
+          <ol>
+            <li><strong>Set eBird's bird names to English (IOC)</strong> in
+              <a href="https://ebird.org/prefs" target="_blank" rel="noopener">eBird Preferences</a>.
+              With any other setting eBird won't recognise some birds. Change it back afterwards if you like.</li>
+            <li>Open <a href="https://ebird.org/import/upload.form" target="_blank" rel="noopener">eBird's import page</a>
+              and choose the format <strong>eBird Record Format (Extended)</strong>.</li>
+            <li>Pick the file you just downloaded.</li>
+          </ol>
+          <p class="small muted">Don't import the same list twice: eBird would get every checklist double.</p>
+        </div>
+      </section>
+    </div>
+    <p class="small muted">Not connected to BirdLasser or eBird. v0.0.1</p>
+  </main>
+  <script src="js/convert.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
