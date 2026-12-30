@@ -213,5 +213,5 @@
     ].map(clean).join(',')).join('\r\n') + '\r\n';
   }
 
-  root.Convert = { parseCsv, readBirdLasser, group, centre, oneSpot, suggest, joinSame, checklist, toEbird, NAMES };
+  root.Convert = { parseCsv, readBirdLasser, group, centre, km, oneSpot, suggest, joinSame, checklist, toEbird, NAMES };
 })(globalThis);
